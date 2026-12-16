@@ -7,7 +7,7 @@ large file uploads for you.
 
 - Documentation: <https://docs.corra.timefiber.co/sdk-for-python/latest/developer-guide/index.html>
 - API reference: <https://docs.corra.timefiber.co/sdk-for-python/latest/api-reference/>
-- Python 3.9 to 3.13. One dependency: [httpx](https://www.python-httpx.org/). Sealed password
+- Python 3.10 to 3.14. One dependency: [httpx](https://www.python-httpx.org/). Sealed password
   delivery (Corra DBaaS) also needs [cryptography](https://cryptography.io/): the `crypto` extra.
 
 ```bash

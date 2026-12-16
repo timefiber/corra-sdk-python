@@ -7,7 +7,7 @@ name = "corra"
 dynamic = ["version"]
 description = "Corra SDK for Python: clients for Corra Intelligence, Corra Data Warehouse and Corra DBaaS"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Timefiber Co. Nigeria Limited" }]
@@ -18,11 +18,11 @@ classifiers = [
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Software Development :: Libraries",
   "Typing :: Typed",
 ]
@@ -74,7 +74,7 @@ filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
 
 [tool.ruff]
 line-length = 140
-target-version = "py39"
+target-version = "py310"
 extend-exclude = ["corra/services", "docs/_build"]
 
 [tool.ruff.lint]

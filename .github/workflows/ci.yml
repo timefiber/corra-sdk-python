@@ -1,6 +1,6 @@
 # Corra SDK for Python: continuous integration.
 # Every push and pull request: generated code in step with the contracts, ruff, mypy, the tests on
-# Python 3.9-3.13 (with the `crypto` extra), sdist + wheel build, twine check and the API reference.
+# Python 3.10-3.14 (with the `crypto` extra), sdist + wheel build, twine check and the API reference.
 name: CI
 
 on:
@@ -45,7 +45,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         include:
           - os: macos-latest
             python-version: "3.12"

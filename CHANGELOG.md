@@ -8,7 +8,8 @@ All notable changes to the Corra SDK for Python. The format follows
 
 ## [1.0.0] - 2026-12-16
 
-First release. (0.1.0 was a preview that was never published.)
+First release. (0.1.0 was a preview that was never published.) Supports Python 3.10 to 3.14
+(3.9 reached end of life in October 2025).
 
 ### Changed (contract fixes before release, 2026-12-16)
 

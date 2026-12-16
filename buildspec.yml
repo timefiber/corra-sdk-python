@@ -2,7 +2,7 @@
 #
 # Runs in the DevOps-account pipelines like the other Corra repositories. It checks the
 # generated code is in step with the contracts, lints, type-checks, runs the tests on every
-# supported Python (3.9-3.13, interpreters fetched by uv), builds the sdist and wheel and the
+# supported Python (3.10-3.14, interpreters fetched by uv), builds the sdist and wheel and the
 # Sphinx API reference. Output artifacts: dist/ (the packages) and docs/_build/html.
 #
 # The public CI and the PyPI release run in GitHub Actions (.github/workflows/ci.yml and
@@ -13,7 +13,7 @@ version: 0.2
 env:
   variables:
     UV_PYTHON_PREFERENCE: managed
-    PYTHONS: "3.9 3.10 3.11 3.12 3.13"
+    PYTHONS: "3.10 3.11 3.12 3.13 3.14"
 
 phases:
   install:
