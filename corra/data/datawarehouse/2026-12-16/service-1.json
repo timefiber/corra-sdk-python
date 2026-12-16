@@ -1,0 +1,2349 @@
+{
+ "version": "1.0",
+ "metadata": {
+  "service_name": "datawarehouse",
+  "class_name": "DataWarehouse",
+  "product_name": "Corra Data Warehouse",
+  "api_version": "2026-12-16",
+  "title": "Corra Data Warehouse API",
+  "summary": "Upload files into a Corra Data Warehouse secure file drop, and follow sources, marts and pipelines, with a machine credential.",
+  "documentation": "A program (a scheduled job, an ETL tool, a Corra SDK) puts CSV files into a\nsecure file drop folder of a Corra Data Warehouse, exactly as a person does in the Data\nWarehouse console: the same checks, the same encryption with the organisation's own key, the\nsame audit event (`wh.source.file_uploaded`), the same pipeline pick-up.\n\n## Endpoint\n\nOne endpoint per Corra cell, on the cell's Data Warehouse console host:\n`https://{cell}-console.corra.timefiber.co/api/public`. Cell `ng` is Nigeria (production\ndata in AWS Lagos). An SDK takes the cell (`region`) or an explicit endpoint URL.\n\n## Authentication: a Corra account access key, OAuth 2.0 client credentials\n\nAccess keys are your ORGANISATION's machine credentials, created, rotated and revoked in\nCorra home (Corra account → Access keys) by an Organisation Admin (or a product's access\nadministrator). One key works for every Corra product it holds roles in. It is shown once:\nan access key ID (`CAK…`, 20 characters) and a secret access key (40 characters). It expires\n(default 90 days, at most one year); two active keys per name allow rotation.\n\nA key gets exactly what a person with the same Corra Data Warehouse role gets, never more,\nnarrowed by the key's constraints: one environment (`production` or `staging`), one workspace\nand its drop folders. Every role on the key must name the same environment and workspace.\nDrop folders are least privilege: a key that names none may use NO folder; every drop folder\nof the workspace is `[\"*\"]`, stated explicitly.\n\n| Operations | Needs (any of) | Roles that give it |\n|---|---|---|\n| Uploads (`CreateUpload` … `ListUploads`) | `console.files.upload`, `console.sources.manage` | File uploader, Data Engineer |\n| `ListDropFolders` | the above, or `console.warehouse.read` | all |\n| `ListSources`, `GetSource`, `ListFiles`, `GetFile` | `console.warehouse.read` | every role but File uploader |\n| `ListMarts` | `console.marts.read`, `console.marts.edit`, `console.semantics.publish` | every role but File uploader |\n| `ListPipelines`, `ListPipelineRuns`, `GetPipelineRun`, `GetPipelineOperation` | `console.marts.read` | every role but File uploader |\n| `StartPipelineRun` | `console.pipelines.run` | Data Engineer |\n\nThe role **File uploader** uploads into its folders and reads its own uploads, nothing else.\n\n1. `POST https://{cell}-id.corra.timefiber.co/oauth2/token` with\n   `grant_type=client_credentials&resource=urn:corra:api:datawarehouse`, authenticating with\n   HTTP Basic (`client_secret_basic`: the key ID as the user name, the secret as the\n   password, each form-urlencoded first, RFC 6749 §2.3.1). `client_secret_post` is accepted.\n2. The answer is a bearer access token that lives 900 seconds (`expires_in`). Send it as\n   `Authorization: Bearer <token>` on every call below.\n3. Cache it; get a new one when fewer than 60 seconds are left, or after any\n   `401 TOKEN_EXPIRED` (retry the call once with the new token). Revoking a key stops new\n   tokens at once, and its tokens already issued are refused here within 60 seconds,\n   usually about 30 (`401 TOKEN_INVALID`): the list of revoked keys is read at least every\n   30 seconds, and access-key calls are refused (`503`) when no list younger than 60\n   seconds can be read.\n\n## Uploading a file\n\n1. `CreateUpload` with the folder, the file name, its size and (recommended) its SHA-256:\n   the answer says the part size (`part_size_bytes`, 8 MiB) and the number of parts.\n2. `UploadPart` for each part, in any order and in parallel, as raw bytes with the part's\n   SHA-256 (`x-corra-content-sha256`, hex). Sending a part again replaces it (safe to retry).\n3. `CompleteUpload`: every part must be there. The file then appears in the folder and the\n   pipeline loads it; `GetUpload` reports `load.status` and the rows loaded.\n4. `AbortUpload` stops an upload and deletes its parts. An upload not completed within\n   24 hours is aborted for you.\n\nFiles are CSV (UTF-8, a first row of lower-case column names), at most 5 GiB. A name\nalready in the folder is refused: a file is never replaced.\n\n## Conventions\n\n- **Idempotency.** Every `POST` takes an `Idempotency-Key` header (8–128 characters of\n  `A-Za-z0-9._:-`; an SDK sends a random UUID per logical call and reuses it on retries).\n  A retry with the same key answers the first result (`Idempotency-Replayed: true`); the\n  same key with a different request is `409 IDEMPOTENCY_KEY_REUSED`; a retry sent while the\n  first call still runs waits for it and answers its result. Keys are remembered for\n  24 hours per access key. `UploadPart` (`PUT`) needs none: sending a part again replaces it.\n- **Pagination.** List calls take `max_results` and `next_token`, and answer `next_token`\n  (absent or null on the last page). Tokens are opaque.\n- **Errors.** Every refusal but the token endpoint's is\n  `{\"error\": {\"code\", \"message\", \"details\", \"correlation_id\"}}`. Branch on `code` (stable);\n  `message` is for people. The token endpoint answers RFC 6749 errors\n  (`{\"error\", \"error_description\"}`).\n- **Request IDs.** Every answer carries `X-Request-Id` (the same value as\n  `error.correlation_id`). Quote it to Timefiber support.\n- **Throttling.** `429 RATE_LIMITED` and `503 DOWNSTREAM_UNAVAILABLE` carry `Retry-After`\n  (seconds). Retry them, and network errors, `500`, `502` and `504`, with exponential\n  back-off and jitter (an SDK default of 5 attempts); never retry other `4xx`.\n- **Rate limits.** Per access key, in one-minute windows. Every answer to a call that was\n  counted (the `429` too) carries `RateLimit-Policy: \"access-key\";q=1200;w=60` and\n  `RateLimit: \"access-key\";r=<calls left>;t=<seconds until the window ends>` (the IETF\n  draft's structured fields, as in the Corra Intelligence and Corra DBaaS APIs): slow down\n  before `r` reaches 0. A call refused before it is counted (`401`, a `403` from\n  the key's roles) carries none.\n- **Limits.** Per access key: 1,200 calls a minute (parts included); 60 token requests a\n  minute (at the Corra account). Per upload: 5 GiB, 640 parts of 8 MiB.\n- **Times** are RFC 3339 UTC. **Sizes** are bytes.",
+  "endpoint_template": "https://{cell}-console.corra.timefiber.co/api/public",
+  "cells": [
+   "ng",
+   "stg",
+   "dev"
+  ],
+  "token_resource": "urn:corra:api:datawarehouse",
+  "token_url_template": "https://{cell}-id.corra.timefiber.co/oauth2/token",
+  "protocol": {
+   "error_style": "envelope",
+   "request_id_headers": [
+    "X-Request-Id"
+   ]
+  },
+  "cli_aliases": [
+   "dw"
+  ],
+  "source": {
+   "file": "corra-datawarehouse-2026-12-16.yaml",
+   "sha256": "ced6396c090cfd086802dc1dab19cbc5546db6e11e5f5ca5ef3c86f28275efca"
+  }
+ },
+ "operations": {
+  "AbortUpload": {
+   "name": "AbortUpload",
+   "python_name": "abort_upload",
+   "http": {
+    "method": "POST",
+    "requestUri": "/dw/v1/uploads/{upload_id}/abort",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "Stop an upload; the parts sent are deleted",
+   "members": [
+    {
+     "name": "upload_id",
+     "python_name": "upload_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "Idempotency-Key",
+     "python_name": "idempotency_key",
+     "location": "header",
+     "type": "string",
+     "documentation": "One per logical call; reuse it on every retry of that call.",
+     "auto": "idempotency_token"
+    }
+   ],
+   "description": "Aborting an upload that is already aborted or expired answers it again.",
+   "output": {
+    "content_type": "json",
+    "shape": "Upload"
+   },
+   "tags": [
+    "Uploads"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "idempotency_key": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CAPABILITY_UNSUPPORTED",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FILE_DROPS_NOT_SET_UP",
+    "FOLDER_NOT_PERMITTED",
+    "IDEMPOTENCY_KEY_REUSED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "RUN_IN_PROGRESS",
+    "SCHEDULE_PAUSED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "UPLOAD_EXPIRED",
+    "UPLOAD_INCOMPLETE",
+    "UPLOAD_NOT_OPEN",
+    "WAREHOUSE_NOT_ACTIVE",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "CompleteUpload": {
+   "name": "CompleteUpload",
+   "python_name": "complete_upload",
+   "http": {
+    "method": "POST",
+    "requestUri": "/dw/v1/uploads/{upload_id}/complete",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "Finish an upload; the file is then in the folder",
+   "members": [
+    {
+     "name": "upload_id",
+     "python_name": "upload_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "Idempotency-Key",
+     "python_name": "idempotency_key",
+     "location": "header",
+     "type": "string",
+     "documentation": "One per logical call; reuse it on every retry of that call.",
+     "auto": "idempotency_token"
+    }
+   ],
+   "description": "Completing an upload that is already complete answers it again.",
+   "output": {
+    "content_type": "json",
+    "shape": "Upload"
+   },
+   "tags": [
+    "Uploads"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "idempotency_key": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CAPABILITY_UNSUPPORTED",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FILE_DROPS_NOT_SET_UP",
+    "FOLDER_NOT_PERMITTED",
+    "IDEMPOTENCY_KEY_REUSED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "RUN_IN_PROGRESS",
+    "SCHEDULE_PAUSED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "UPLOAD_EXPIRED",
+    "UPLOAD_INCOMPLETE",
+    "UPLOAD_NOT_OPEN",
+    "WAREHOUSE_NOT_ACTIVE",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "CreateUpload": {
+   "name": "CreateUpload",
+   "python_name": "create_upload",
+   "http": {
+    "method": "POST",
+    "requestUri": "/dw/v1/uploads",
+    "responseCodes": [
+     201
+    ]
+   },
+   "documentation": "Start uploading a CSV file into a drop folder",
+   "members": [
+    {
+     "name": "Idempotency-Key",
+     "python_name": "idempotency_key",
+     "location": "header",
+     "type": "string",
+     "documentation": "One per logical call; reuse it on every retry of that call.",
+     "auto": "idempotency_token"
+    },
+    {
+     "type": "string",
+     "alias": "FolderName",
+     "name": "folder",
+     "python_name": "folder",
+     "location": "body",
+     "required": true
+    },
+    {
+     "type": "string",
+     "documentation": "Ends `.csv`. Kept as letters, digits, `.`, `_` and `-` (anything else becomes `_`);\nthe answer's `file_name` is the name it is kept under.",
+     "name": "file_name",
+     "python_name": "file_name",
+     "location": "body",
+     "required": true
+    },
+    {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 5368709120,
+     "name": "size_bytes",
+     "python_name": "size_bytes",
+     "location": "body",
+     "required": true
+    },
+    {
+     "type": "string",
+     "documentation": "Recommended: the whole file's SHA-256, hex. Recorded with the upload and in the\naudit event; every part is checked against its own SHA-256 on arrival.",
+     "name": "sha256",
+     "python_name": "sha256",
+     "location": "body"
+    },
+    {
+     "type": "string",
+     "documentation": "Optional; a CSV type (`text/csv` by default).",
+     "name": "content_type",
+     "python_name": "content_type",
+     "location": "body"
+    }
+   ],
+   "payload": {
+    "type": "json",
+    "shape": "CreateUploadRequest",
+    "required": true
+   },
+   "output": {
+    "content_type": "json",
+    "shape": "Upload"
+   },
+   "tags": [
+    "Uploads"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "idempotency_key": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CAPABILITY_UNSUPPORTED",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FILE_DROPS_NOT_SET_UP",
+    "FOLDER_NOT_PERMITTED",
+    "IDEMPOTENCY_KEY_REUSED",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "RUN_IN_PROGRESS",
+    "SCHEDULE_PAUSED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "UPLOAD_EXPIRED",
+    "UPLOAD_INCOMPLETE",
+    "UPLOAD_NOT_OPEN",
+    "VALIDATION_FAILED",
+    "WAREHOUSE_NOT_ACTIVE",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "GetCallerIdentity": {
+   "name": "GetCallerIdentity",
+   "python_name": "get_caller_identity",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/caller-identity",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "Who this access key is, and what it may do",
+   "members": [],
+   "output": {
+    "content_type": "json",
+    "shape": "CallerIdentity"
+   },
+   "tags": [
+    "Identity"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FOLDER_NOT_PERMITTED",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "GetFile": {
+   "name": "GetFile",
+   "python_name": "get_file",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/drop-folders/{folder}/files/{file_name}",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "One file of a drop folder, and its load status",
+   "members": [
+    {
+     "name": "folder",
+     "python_name": "folder",
+     "location": "path",
+     "type": "string",
+     "alias": "FolderName",
+     "required": true,
+     "documentation": "A drop folder's name (one of the key's folders)."
+    },
+    {
+     "name": "file_name",
+     "python_name": "file_name",
+     "location": "path",
+     "type": "string",
+     "required": true
+    }
+   ],
+   "description": "As `ListFiles`, for one file among the folder's 100 most recent.",
+   "output": {
+    "content_type": "json",
+    "shape": "File"
+   },
+   "tags": [
+    "Drop folders"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "GetPipelineOperation": {
+   "name": "GetPipelineOperation",
+   "python_name": "get_pipeline_operation",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/pipeline-operations/{operation_id}",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "An accepted pipeline command (a started run), until it finishes",
+   "members": [
+    {
+     "name": "operation_id",
+     "python_name": "operation_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    }
+   ],
+   "description": "Needs `console.marts.read`.",
+   "output": {
+    "content_type": "json",
+    "shape": "PipelineOperation"
+   },
+   "tags": [
+    "Pipelines"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "GetPipelineRun": {
+   "name": "GetPipelineRun",
+   "python_name": "get_pipeline_run",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/pipelines/{pipeline_id}/runs/{run_id}",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "One run, with its tasks",
+   "members": [
+    {
+     "name": "pipeline_id",
+     "python_name": "pipeline_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "run_id",
+     "python_name": "run_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    }
+   ],
+   "description": "Needs `console.marts.read`.",
+   "output": {
+    "content_type": "json",
+    "shape": "PipelineRunDetail"
+   },
+   "tags": [
+    "Pipelines"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "GetSource": {
+   "name": "GetSource",
+   "python_name": "get_source",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/sources/{source_id}",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "One source, with its reconciliation and data quality",
+   "members": [
+    {
+     "name": "source_id",
+     "python_name": "source_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    }
+   ],
+   "description": "Needs `console.warehouse.read`.",
+   "output": {
+    "content_type": "json",
+    "shape": "Source"
+   },
+   "tags": [
+    "Sources"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "GetUpload": {
+   "name": "GetUpload",
+   "python_name": "get_upload",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/uploads/{upload_id}",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "An upload, and once complete what the pipeline did with the file",
+   "members": [
+    {
+     "name": "upload_id",
+     "python_name": "upload_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    }
+   ],
+   "output": {
+    "content_type": "json",
+    "shape": "Upload"
+   },
+   "tags": [
+    "Uploads"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "ListDropFolders": {
+   "name": "ListDropFolders",
+   "python_name": "list_drop_folders",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/drop-folders",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "The drop folders this access key may upload into",
+   "members": [
+    {
+     "name": "max_results",
+     "python_name": "max_results",
+     "location": "query",
+     "type": "integer",
+     "default": 50,
+     "minimum": 1,
+     "maximum": 100
+    },
+    {
+     "name": "next_token",
+     "python_name": "next_token",
+     "location": "query",
+     "type": "string",
+     "documentation": "The `next_token` of the previous page."
+    }
+   ],
+   "output": {
+    "content_type": "json",
+    "shape": "DropFolderList"
+   },
+   "tags": [
+    "Drop folders"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FOLDER_NOT_PERMITTED",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "VALIDATION_FAILED",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "ListFiles": {
+   "name": "ListFiles",
+   "python_name": "list_files",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/drop-folders/{folder}/files",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "A drop folder's files, the newest first, and what the pipeline did with each",
+   "members": [
+    {
+     "name": "folder",
+     "python_name": "folder",
+     "location": "path",
+     "type": "string",
+     "alias": "FolderName",
+     "required": true,
+     "documentation": "A drop folder's name (one of the key's folders)."
+    },
+    {
+     "name": "max_results",
+     "python_name": "max_results",
+     "location": "query",
+     "type": "integer",
+     "default": 50,
+     "minimum": 1,
+     "maximum": 100
+    },
+    {
+     "name": "next_token",
+     "python_name": "next_token",
+     "location": "query",
+     "type": "string",
+     "documentation": "The `next_token` of the previous page."
+    }
+   ],
+   "description": "Needs `console.warehouse.read` (every Data Warehouse role but File uploader), and the\nfolder must be one of the key's folders (`[\"*\"]`: every folder). The folder's 100 most\nrecent files, as people see them in the Data Warehouse console; never a file's content.",
+   "output": {
+    "content_type": "json",
+    "shape": "FileList"
+   },
+   "tags": [
+    "Drop folders"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "VALIDATION_FAILED",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "ListMarts": {
+   "name": "ListMarts",
+   "python_name": "list_marts",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/marts",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "The marts of the key's workspace",
+   "members": [
+    {
+     "name": "status",
+     "python_name": "status",
+     "location": "query",
+     "type": "string",
+     "enum": [
+      "active",
+      "archived"
+     ]
+    },
+    {
+     "name": "max_results",
+     "python_name": "max_results",
+     "location": "query",
+     "type": "integer",
+     "default": 50,
+     "minimum": 1,
+     "maximum": 100
+    },
+    {
+     "name": "next_token",
+     "python_name": "next_token",
+     "location": "query",
+     "type": "string",
+     "documentation": "The `next_token` of the previous page."
+    }
+   ],
+   "description": "Needs `console.marts.read` (or `console.marts.edit` / `console.semantics.publish`), as\nthe Mart Builder's list does for people. `FEATURE_NOT_ENABLED` (404) when the Mart\nBuilder is not switched on for the organisation.",
+   "output": {
+    "content_type": "json",
+    "shape": "MartList"
+   },
+   "tags": [
+    "Marts"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "VALIDATION_FAILED",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "ListPipelineRuns": {
+   "name": "ListPipelineRuns",
+   "python_name": "list_pipeline_runs",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/pipelines/{pipeline_id}/runs",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "A pipeline's runs, the newest first",
+   "members": [
+    {
+     "name": "pipeline_id",
+     "python_name": "pipeline_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "state",
+     "python_name": "state",
+     "location": "query",
+     "type": "string",
+     "documentation": "The runtime's state, e.g. `queued`, `running`, `success`, `failed`."
+    },
+    {
+     "name": "max_results",
+     "python_name": "max_results",
+     "location": "query",
+     "type": "integer",
+     "default": 50,
+     "minimum": 1,
+     "maximum": 100
+    },
+    {
+     "name": "next_token",
+     "python_name": "next_token",
+     "location": "query",
+     "type": "string",
+     "documentation": "The `next_token` of the previous page."
+    }
+   ],
+   "description": "Needs `console.marts.read`.",
+   "output": {
+    "content_type": "json",
+    "shape": "PipelineRunList"
+   },
+   "tags": [
+    "Pipelines"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "VALIDATION_FAILED",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "ListPipelines": {
+   "name": "ListPipelines",
+   "python_name": "list_pipelines",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/pipelines",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "The environment's active pipelines",
+   "members": [
+    {
+     "name": "max_results",
+     "python_name": "max_results",
+     "location": "query",
+     "type": "integer",
+     "default": 50,
+     "minimum": 1,
+     "maximum": 100
+    },
+    {
+     "name": "next_token",
+     "python_name": "next_token",
+     "location": "query",
+     "type": "string",
+     "documentation": "The `next_token` of the previous page."
+    }
+   ],
+   "description": "Needs `console.marts.read`, as the Pipelines page does for people.",
+   "output": {
+    "content_type": "json",
+    "shape": "PipelineList"
+   },
+   "tags": [
+    "Pipelines"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FOLDER_NOT_PERMITTED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "VALIDATION_FAILED",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "ListSources": {
+   "name": "ListSources",
+   "python_name": "list_sources",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/sources",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "The workspace's sources, their health, freshness and reconciliation",
+   "members": [
+    {
+     "name": "max_results",
+     "python_name": "max_results",
+     "location": "query",
+     "type": "integer",
+     "default": 50,
+     "minimum": 1,
+     "maximum": 100
+    },
+    {
+     "name": "next_token",
+     "python_name": "next_token",
+     "location": "query",
+     "type": "string",
+     "documentation": "The `next_token` of the previous page."
+    }
+   ],
+   "description": "Needs `console.warehouse.read` (every Data Warehouse role but File uploader).",
+   "output": {
+    "content_type": "json",
+    "shape": "SourceList"
+   },
+   "tags": [
+    "Sources"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FOLDER_NOT_PERMITTED",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "VALIDATION_FAILED",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "ListUploads": {
+   "name": "ListUploads",
+   "python_name": "list_uploads",
+   "http": {
+    "method": "GET",
+    "requestUri": "/dw/v1/uploads",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "Uploads into this key's folders, the newest first",
+   "members": [
+    {
+     "name": "folder",
+     "python_name": "folder",
+     "location": "query",
+     "type": "string",
+     "alias": "FolderName",
+     "documentation": "Only this folder's uploads (one of the key's folders)."
+    },
+    {
+     "name": "status",
+     "python_name": "status",
+     "location": "query",
+     "type": "string",
+     "enum": [
+      "uploading",
+      "uploaded",
+      "aborted",
+      "expired"
+     ],
+     "alias": "UploadStatus"
+    },
+    {
+     "name": "max_results",
+     "python_name": "max_results",
+     "location": "query",
+     "type": "integer",
+     "default": 50,
+     "minimum": 1,
+     "maximum": 100
+    },
+    {
+     "name": "next_token",
+     "python_name": "next_token",
+     "location": "query",
+     "type": "string",
+     "documentation": "The `next_token` of the previous page."
+    }
+   ],
+   "output": {
+    "content_type": "json",
+    "shape": "UploadList"
+   },
+   "tags": [
+    "Uploads"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FOLDER_NOT_PERMITTED",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "VALIDATION_FAILED",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "StartPipelineRun": {
+   "name": "StartPipelineRun",
+   "python_name": "start_pipeline_run",
+   "http": {
+    "method": "POST",
+    "requestUri": "/dw/v1/pipelines/{pipeline_id}/runs",
+    "responseCodes": [
+     202
+    ]
+   },
+   "documentation": "Start a run of a pipeline",
+   "members": [
+    {
+     "name": "pipeline_id",
+     "python_name": "pipeline_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "Idempotency-Key",
+     "python_name": "idempotency_key",
+     "location": "header",
+     "type": "string",
+     "documentation": "One per logical call; reuse it on every retry of that call.",
+     "auto": "idempotency_token"
+    },
+    {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true,
+     "name": "logical_date",
+     "python_name": "logical_date",
+     "location": "body"
+    },
+    {
+     "type": "map",
+     "value": {
+      "type": "any"
+     },
+     "documentation": "The run's settings (as people give them).",
+     "name": "conf",
+     "python_name": "conf",
+     "location": "body"
+    },
+    {
+     "type": "string",
+     "nullable": true,
+     "name": "note",
+     "python_name": "note",
+     "location": "body"
+    },
+    {
+     "type": "boolean",
+     "default": false,
+     "documentation": "Required true when a run of this pipeline is already queued or running.",
+     "name": "confirm_overlap",
+     "python_name": "confirm_overlap",
+     "location": "body"
+    }
+   ],
+   "description": "Needs `console.pipelines.run` (the Data Engineer role), exactly as \"Trigger run\" does for\npeople. Accepted (`202`) as an operation: poll `GetPipelineOperation` until `state` is\n`succeeded` (its `result.run_id` is the run: pass it to `GetPipelineRun`) or `failed`. `RUN_IN_PROGRESS` (409) when a run\nis already queued or running and `confirm_overlap` is not true; `SCHEDULE_PAUSED` (409).",
+   "payload": {
+    "type": "json",
+    "shape": "StartPipelineRunRequest",
+    "required": true
+   },
+   "output": {
+    "content_type": "json",
+    "shape": "PipelineOperation"
+   },
+   "tags": [
+    "Pipelines"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "idempotency_key": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CAPABILITY_UNSUPPORTED",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FILE_DROPS_NOT_SET_UP",
+    "FOLDER_NOT_PERMITTED",
+    "IDEMPOTENCY_KEY_REUSED",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "RUN_IN_PROGRESS",
+    "SCHEDULE_PAUSED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "UPLOAD_EXPIRED",
+    "UPLOAD_INCOMPLETE",
+    "UPLOAD_NOT_OPEN",
+    "VALIDATION_FAILED",
+    "WAREHOUSE_NOT_ACTIVE",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  },
+  "UploadPart": {
+   "name": "UploadPart",
+   "python_name": "upload_part",
+   "http": {
+    "method": "PUT",
+    "requestUri": "/dw/v1/uploads/{upload_id}/parts/{part_number}",
+    "responseCodes": [
+     200
+    ]
+   },
+   "documentation": "One part of the file, as raw bytes",
+   "members": [
+    {
+     "name": "upload_id",
+     "python_name": "upload_id",
+     "location": "path",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "part_number",
+     "python_name": "part_number",
+     "location": "path",
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 10000,
+     "required": true
+    },
+    {
+     "name": "x-corra-content-sha256",
+     "python_name": "content_sha256",
+     "location": "header",
+     "type": "string",
+     "documentation": "The part's SHA-256, lower-case hex (64 characters).",
+     "auto": "content_sha256"
+    },
+    {
+     "name": "Content-MD5",
+     "python_name": "content_md5",
+     "location": "header",
+     "type": "string",
+     "documentation": "Optional. The part's MD5, base64 (RFC 1864); checked when sent."
+    },
+    {
+     "name": "body",
+     "python_name": "body",
+     "location": "payload",
+     "type": "blob",
+     "documentation": "The bytes to send: ``bytes``, ``bytearray`` or ``memoryview``.",
+     "required": true
+    }
+   ],
+   "description": "Exactly `part_size_bytes` bytes (the last part: what is left). Parts may be sent in any\norder and in parallel. Sending a part again replaces it, so a retry is always safe. Part\n1 must start with the header row.",
+   "payload": {
+    "type": "binary",
+    "media_type": "application/octet-stream",
+    "required": true
+   },
+   "output": {
+    "content_type": "json",
+    "shape": "PartReceipt"
+   },
+   "tags": [
+    "Uploads"
+   ],
+   "availability": "available",
+   "machine": true,
+   "idempotent": true,
+   "errors": [
+    "ACCESS_KEY_SCOPE",
+    "CAPABILITY_UNSUPPORTED",
+    "CHECKSUM_MISMATCH",
+    "DOWNSTREAM_UNAVAILABLE",
+    "FEATURE_NOT_ENABLED",
+    "FILE_DROPS_NOT_SET_UP",
+    "FOLDER_NOT_PERMITTED",
+    "IDEMPOTENCY_KEY_REUSED",
+    "NOT_FOUND",
+    "PAYLOAD_TOO_LARGE",
+    "PERMISSION_DENIED",
+    "RATE_LIMITED",
+    "RUN_IN_PROGRESS",
+    "SCHEDULE_PAUSED",
+    "TOKEN_EXPIRED",
+    "TOKEN_INVALID",
+    "UNSUPPORTED_MEDIA_TYPE",
+    "UPLOAD_EXPIRED",
+    "UPLOAD_INCOMPLETE",
+    "UPLOAD_NOT_OPEN",
+    "VALIDATION_FAILED",
+    "WAREHOUSE_NOT_ACTIVE",
+    "WORKSPACE_NOT_PERMITTED"
+   ]
+  }
+ },
+ "shapes": {
+  "CallerIdentity": {
+   "type": "structure",
+   "members": {
+    "principal_type": {
+     "type": "string",
+     "enum": [
+      "access_key"
+     ],
+     "required": true
+    },
+    "access_key_id": {
+     "type": "string",
+     "required": true
+    },
+    "organisation_id": {
+     "type": "string",
+     "required": true,
+     "documentation": "The organisation's Corra Data Warehouse ID."
+    },
+    "environment": {
+     "type": "string",
+     "enum": [
+      "production",
+      "staging"
+     ],
+     "required": true
+    },
+    "workspace_id": {
+     "type": "string",
+     "required": true
+    },
+    "roles": {
+     "type": "list",
+     "member": {
+      "type": "string"
+     },
+     "required": true,
+     "documentation": "The key's Corra Data Warehouse roles that act in this environment and workspace."
+    },
+    "expires_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true,
+     "required": true,
+     "documentation": "When the access key itself expires; null when the token does not say."
+    },
+    "token_expires_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true,
+     "required": true,
+     "documentation": "When the token this call was made with expires (get a new one before)."
+    },
+    "folders": {
+     "type": "list",
+     "member": {
+      "type": "string"
+     },
+     "required": true,
+     "documentation": "The drop folders the key may use (upload into, and read the files of). Empty: none\n(a key's folders are never \"all\" by default); `[\"*\"]`: every drop folder of the\nworkspace, as the key states it explicitly."
+    },
+    "permissions": {
+     "type": "list",
+     "member": {
+      "type": "string"
+     },
+     "required": true,
+     "documentation": "The Data Warehouse grants the key's roles give it here."
+    }
+   }
+  },
+  "CreateUploadRequest": {
+   "type": "structure",
+   "members": {
+    "folder": {
+     "type": "string",
+     "alias": "FolderName",
+     "required": true
+    },
+    "file_name": {
+     "type": "string",
+     "required": true,
+     "documentation": "Ends `.csv`. Kept as letters, digits, `.`, `_` and `-` (anything else becomes `_`);\nthe answer's `file_name` is the name it is kept under."
+    },
+    "size_bytes": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 5368709120,
+     "required": true
+    },
+    "sha256": {
+     "type": "string",
+     "documentation": "Recommended: the whole file's SHA-256, hex. Recorded with the upload and in the\naudit event; every part is checked against its own SHA-256 on arrival."
+    },
+    "content_type": {
+     "type": "string",
+     "documentation": "Optional; a CSV type (`text/csv` by default)."
+    }
+   }
+  },
+  "DataQuality": {
+   "type": "structure",
+   "members": {
+    "status": {
+     "type": "string",
+     "enum": [
+      "passing",
+      "warning",
+      "held",
+      "not_run"
+     ],
+     "required": true
+    },
+    "checks_passed": {
+     "type": "integer"
+    },
+    "checks_total": {
+     "type": "integer"
+    },
+    "detail": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "DropFolder": {
+   "type": "structure",
+   "members": {
+    "name": {
+     "type": "string",
+     "alias": "FolderName",
+     "required": true
+    },
+    "source_id": {
+     "type": "string",
+     "required": true,
+     "documentation": "The secure file drop source that reads the folder."
+    },
+    "source_name": {
+     "type": "string",
+     "required": true
+    },
+    "max_file_bytes": {
+     "type": "integer"
+    }
+   }
+  },
+  "DropFolderList": {
+   "type": "structure",
+   "members": {
+    "items": {
+     "type": "list",
+     "member": {
+      "shape": "DropFolder"
+     },
+     "required": true
+    },
+    "next_token": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "ErrorEnvelope": {
+   "type": "structure",
+   "members": {
+    "error": {
+     "shape": "ErrorEnvelopeError",
+     "required": true
+    }
+   }
+  },
+  "ErrorEnvelopeError": {
+   "type": "structure",
+   "members": {
+    "code": {
+     "type": "string",
+     "required": true,
+     "documentation": "Stable. Known codes: TOKEN_INVALID, TOKEN_EXPIRED, PERMISSION_DENIED,\nACCESS_KEY_SCOPE, WORKSPACE_NOT_PERMITTED, FOLDER_NOT_PERMITTED, NOT_FOUND,\nFEATURE_NOT_ENABLED, RUN_IN_PROGRESS, SCHEDULE_PAUSED, CAPABILITY_UNSUPPORTED,\nDEPENDENCY_UNAVAILABLE, VALIDATION_FAILED, CHECKSUM_MISMATCH, UPLOAD_NOT_OPEN, UPLOAD_EXPIRED,\nUPLOAD_INCOMPLETE, WAREHOUSE_NOT_ACTIVE, FILE_DROPS_NOT_SET_UP,\nIDEMPOTENCY_KEY_REUSED, PAYLOAD_TOO_LARGE, UNSUPPORTED_MEDIA_TYPE, RATE_LIMITED,\nDOWNSTREAM_UNAVAILABLE, INTERNAL_ERROR. New codes may be added: treat an unknown\ncode by its HTTP status."
+    },
+    "message": {
+     "type": "string",
+     "required": true
+    },
+    "details": {
+     "type": "map",
+     "value": {
+      "type": "any"
+     },
+     "required": true
+    },
+    "correlation_id": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "File": {
+   "type": "structure",
+   "members": {
+    "name": {
+     "type": "string",
+     "required": true
+    },
+    "size_bytes": {
+     "type": "integer",
+     "required": true
+    },
+    "uploaded_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "status": {
+     "type": "string",
+     "required": true,
+     "documentation": "`waiting`, `loading`, `loaded`, `held`, `failed` or `paused`."
+    },
+    "status_label": {
+     "type": "string",
+     "required": true
+    },
+    "rows_loaded": {
+     "type": "integer",
+     "nullable": true
+    },
+    "rows_quarantined": {
+     "type": "integer",
+     "nullable": true
+    },
+    "loaded_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    }
+   }
+  },
+  "FileList": {
+   "type": "structure",
+   "members": {
+    "folder": {
+     "type": "string",
+     "alias": "FolderName",
+     "required": true
+    },
+    "items": {
+     "type": "list",
+     "member": {
+      "shape": "File"
+     },
+     "required": true
+    },
+    "next_token": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "FolderName": {
+   "type": "string"
+  },
+  "Load": {
+   "type": "structure",
+   "members": {
+    "status": {
+     "type": "string",
+     "enum": [
+      "none",
+      "waiting",
+      "loading",
+      "loaded",
+      "held",
+      "failed",
+      "paused"
+     ],
+     "alias": "LoadStatus",
+     "required": true,
+     "documentation": "What the pipeline did with the file once uploaded. `waiting` (not picked up yet),\n`loading`, `loaded` (see `rows_loaded`), `held` (its columns changed; a person must\ndecide), `failed`, `paused` (the source is paused), `none` (not uploaded)."
+    },
+    "status_label": {
+     "type": "string",
+     "nullable": true
+    },
+    "rows_loaded": {
+     "type": "integer",
+     "nullable": true
+    },
+    "rows_quarantined": {
+     "type": "integer",
+     "nullable": true
+    },
+    "loaded_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    }
+   }
+  },
+  "LoadStatus": {
+   "type": "string",
+   "enum": [
+    "none",
+    "waiting",
+    "loading",
+    "loaded",
+    "held",
+    "failed",
+    "paused"
+   ],
+   "documentation": "What the pipeline did with the file once uploaded. `waiting` (not picked up yet),\n`loading`, `loaded` (see `rows_loaded`), `held` (its columns changed; a person must\ndecide), `failed`, `paused` (the source is paused), `none` (not uploaded)."
+  },
+  "Mart": {
+   "type": "structure",
+   "members": {
+    "mart_id": {
+     "type": "string",
+     "required": true
+    },
+    "key": {
+     "type": "string",
+     "required": true
+    },
+    "name": {
+     "type": "string",
+     "required": true
+    },
+    "description": {
+     "type": "string",
+     "nullable": true
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "active",
+      "archived"
+     ],
+     "required": true
+    },
+    "stage": {
+     "type": "string",
+     "required": true,
+     "documentation": "A plain word for where the mart is."
+    },
+    "lifecycle": {
+     "type": "string",
+     "nullable": true,
+     "documentation": "The one lifecycle word's key, e.g. `designing`, `building`, `published`."
+    },
+    "workspace_id": {
+     "type": "string",
+     "required": true
+    },
+    "destination_schema": {
+     "type": "string",
+     "required": true
+    },
+    "publish_schema": {
+     "type": "string",
+     "nullable": true
+    },
+    "latest_version": {
+     "type": "integer",
+     "nullable": true
+    },
+    "created_at": {
+     "type": "string",
+     "format": "date-time",
+     "required": true
+    },
+    "updated_at": {
+     "type": "string",
+     "format": "date-time",
+     "required": true
+    }
+   }
+  },
+  "MartList": {
+   "type": "structure",
+   "members": {
+    "items": {
+     "type": "list",
+     "member": {
+      "shape": "Mart"
+     },
+     "required": true
+    },
+    "next_token": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "PartReceipt": {
+   "type": "structure",
+   "members": {
+    "upload_id": {
+     "type": "string",
+     "required": true
+    },
+    "part_number": {
+     "type": "integer",
+     "required": true
+    },
+    "size_bytes": {
+     "type": "integer",
+     "required": true
+    },
+    "sha256": {
+     "type": "string",
+     "required": true
+    },
+    "parts_received": {
+     "type": "integer",
+     "required": true
+    }
+   }
+  },
+  "Pipeline": {
+   "type": "structure",
+   "members": {
+    "pipeline_id": {
+     "type": "string",
+     "required": true
+    },
+    "name": {
+     "type": "string",
+     "required": true
+    },
+    "title": {
+     "type": "string",
+     "required": true
+    },
+    "purpose": {
+     "type": "string",
+     "required": true
+    },
+    "lifecycle": {
+     "type": "string",
+     "enum": [
+      "active",
+      "archived"
+     ],
+     "required": true
+    },
+    "schedule": {
+     "type": "string",
+     "nullable": true
+    },
+    "schedule_state": {
+     "type": "string",
+     "required": true,
+     "documentation": "`not_deployed`, `active`, `paused` or `unknown`."
+    },
+    "deployed_commit": {
+     "type": "string",
+     "nullable": true
+    },
+    "last_run": {
+     "shape": "RunBrief",
+     "nullable": true
+    },
+    "updated_at": {
+     "type": "string",
+     "format": "date-time",
+     "required": true
+    }
+   }
+  },
+  "PipelineList": {
+   "type": "structure",
+   "members": {
+    "items": {
+     "type": "list",
+     "member": {
+      "shape": "Pipeline"
+     },
+     "required": true
+    },
+    "next_token": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "PipelineOperation": {
+   "type": "structure",
+   "members": {
+    "operation_id": {
+     "type": "string",
+     "required": true
+    },
+    "kind": {
+     "type": "string",
+     "required": true
+    },
+    "state": {
+     "type": "string",
+     "required": true,
+     "documentation": "`accepted`, `running`, `succeeded`, `failed`, `unknown` or `cancelled`."
+    },
+    "pipeline_id": {
+     "type": "string",
+     "nullable": true
+    },
+    "resource": {
+     "type": "map",
+     "value": {
+      "type": "any"
+     },
+     "nullable": true
+    },
+    "result": {
+     "shape": "PipelineOperationResult",
+     "nullable": true,
+     "documentation": "Once succeeded, what it made. Null until then."
+    },
+    "error": {
+     "shape": "PipelineOperationError",
+     "nullable": true,
+     "documentation": "Once failed (or `unknown`), why. Null otherwise."
+    },
+    "created_at": {
+     "type": "string",
+     "format": "date-time",
+     "required": true
+    },
+    "finished_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    }
+   }
+  },
+  "PipelineOperationError": {
+   "type": "structure",
+   "members": {
+    "code": {
+     "type": "string",
+     "required": true,
+     "documentation": "Why it failed: a stable code (the pipeline runtime's refusal, or that Corra could not confirm the outcome)."
+    },
+    "message": {
+     "type": "string",
+     "required": true
+    }
+   }
+  },
+  "PipelineOperationResult": {
+   "type": "structure",
+   "members": {
+    "run_id": {
+     "type": "string",
+     "nullable": true,
+     "documentation": "Corra's id of the run (GetPipelineRun)."
+    },
+    "runtime_run_id": {
+     "type": "string",
+     "nullable": true,
+     "documentation": "The pipeline runtime's own run id"
+    }
+   },
+   "documentation": "What a succeeded operation made. A `trigger` (`StartPipelineRun`) always names the run it\nstarted: `run_id` (pass it to `GetPipelineRun`) and `runtime_run_id`. Operations people\nstarted in Corra (retry, stop, backfill, pause) may carry more fields."
+  },
+  "PipelineRun": {
+   "type": "structure",
+   "members": {
+    "run_id": {
+     "type": "string",
+     "required": true,
+     "documentation": "Corra's id of the run (GetPipelineRun)."
+    },
+    "runtime_run_id": {
+     "type": "string",
+     "required": true,
+     "documentation": "The pipeline runtime's own run id"
+    },
+    "display_id": {
+     "type": "string",
+     "nullable": true
+    },
+    "pipeline_id": {
+     "type": "string",
+     "required": true
+    },
+    "state": {
+     "type": "string",
+     "required": true,
+     "documentation": "The runtime's state"
+    },
+    "status": {
+     "type": "string",
+     "required": true,
+     "documentation": "`queued`, `running`, `retrying`, `skipped`, `succeeded`, `failed`, `upstream_failed`, `stop_requested`, `cancelled` or `unknown`."
+    },
+    "sync_status": {
+     "type": "string",
+     "required": true,
+     "documentation": "`synced`, `pending`, `unknown` or `disconnected` (the runtime could not be read: NOT a failure)."
+    },
+    "trigger_source": {
+     "type": "string",
+     "required": true,
+     "documentation": "`manual`, `schedule`, `release`, `backfill`, `external` or `refresh`."
+    },
+    "logical_date": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "data_interval_start": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "data_interval_end": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "queued_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "started_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "ended_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "commit_id": {
+     "type": "string",
+     "nullable": true
+    },
+    "note": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "PipelineRunDetail": {
+   "type": "structure",
+   "members": {
+    "run_id": {
+     "type": "string",
+     "required": true,
+     "documentation": "Corra's id of the run (GetPipelineRun)."
+    },
+    "runtime_run_id": {
+     "type": "string",
+     "required": true,
+     "documentation": "The pipeline runtime's own run id"
+    },
+    "display_id": {
+     "type": "string",
+     "nullable": true
+    },
+    "pipeline_id": {
+     "type": "string",
+     "required": true
+    },
+    "state": {
+     "type": "string",
+     "required": true,
+     "documentation": "The runtime's state"
+    },
+    "status": {
+     "type": "string",
+     "required": true,
+     "documentation": "`queued`, `running`, `retrying`, `skipped`, `succeeded`, `failed`, `upstream_failed`, `stop_requested`, `cancelled` or `unknown`."
+    },
+    "sync_status": {
+     "type": "string",
+     "required": true,
+     "documentation": "`synced`, `pending`, `unknown` or `disconnected` (the runtime could not be read: NOT a failure)."
+    },
+    "trigger_source": {
+     "type": "string",
+     "required": true,
+     "documentation": "`manual`, `schedule`, `release`, `backfill`, `external` or `refresh`."
+    },
+    "logical_date": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "data_interval_start": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "data_interval_end": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "queued_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "started_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "ended_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "commit_id": {
+     "type": "string",
+     "nullable": true
+    },
+    "note": {
+     "type": "string",
+     "nullable": true
+    },
+    "tasks": {
+     "type": "list",
+     "member": {
+      "shape": "RunTask"
+     },
+     "required": true
+    }
+   }
+  },
+  "PipelineRunList": {
+   "type": "structure",
+   "members": {
+    "items": {
+     "type": "list",
+     "member": {
+      "shape": "PipelineRun"
+     },
+     "required": true
+    },
+    "next_token": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "Reconciliation": {
+   "type": "structure",
+   "members": {
+    "status": {
+     "type": "string",
+     "enum": [
+      "matched",
+      "held",
+      "pending",
+      "not_run"
+     ],
+     "required": true
+    },
+    "checked_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "detail": {
+     "type": "string",
+     "required": true
+    }
+   }
+  },
+  "RunBrief": {
+   "type": "structure",
+   "members": {
+    "run_id": {
+     "type": "string",
+     "required": true
+    },
+    "display_id": {
+     "type": "string",
+     "nullable": true
+    },
+    "state": {
+     "type": "string",
+     "required": true
+    },
+    "status": {
+     "type": "string",
+     "required": true
+    },
+    "started_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "ended_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    }
+   }
+  },
+  "RunTask": {
+   "type": "structure",
+   "members": {
+    "task_id": {
+     "type": "string",
+     "required": true
+    },
+    "map_index": {
+     "type": "integer",
+     "required": true
+    },
+    "state": {
+     "type": "string",
+     "required": true
+    },
+    "status": {
+     "type": "string",
+     "required": true
+    },
+    "try_number": {
+     "type": "integer",
+     "required": true
+    },
+    "started_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "ended_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "duration_seconds": {
+     "type": "number",
+     "nullable": true
+    },
+    "rows_read": {
+     "type": "integer",
+     "nullable": true
+    },
+    "rows_inserted": {
+     "type": "integer",
+     "nullable": true
+    }
+   }
+  },
+  "Source": {
+   "type": "structure",
+   "members": {
+    "source_id": {
+     "type": "string",
+     "required": true
+    },
+    "name": {
+     "type": "string",
+     "required": true
+    },
+    "kind": {
+     "type": "string",
+     "required": true,
+     "documentation": "`postgres_replica`, `secure_file_drop`, `event_stream`, `oracle_database` (more may be added)."
+    },
+    "mode": {
+     "type": "string",
+     "required": true,
+     "documentation": "`cdc`, `batch` or `events`."
+    },
+    "dataset": {
+     "type": "string",
+     "required": true
+    },
+    "folder": {
+     "type": "string",
+     "nullable": true,
+     "documentation": "A secure file drop's folder."
+    },
+    "status": {
+     "type": "string",
+     "required": true,
+     "documentation": "Pipeline health (`awaiting_approval`, `loading`, `healthy`, `failed`, `paused`, …)."
+    },
+    "status_reason": {
+     "type": "string",
+     "nullable": true
+    },
+    "freshness": {
+     "type": "string",
+     "required": true,
+     "documentation": "`fresh`, `stale` or `not_loaded`."
+    },
+    "watermark_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "lag_seconds": {
+     "type": "integer",
+     "nullable": true
+    },
+    "quarantined_rows": {
+     "type": "integer",
+     "required": true
+    },
+    "schema_changes_pending": {
+     "type": "integer",
+     "required": true
+    },
+    "reconciliation": {
+     "shape": "Reconciliation",
+     "required": true
+    },
+    "data_quality": {
+     "shape": "DataQuality",
+     "required": true
+    }
+   }
+  },
+  "SourceList": {
+   "type": "structure",
+   "members": {
+    "items": {
+     "type": "list",
+     "member": {
+      "shape": "Source"
+     },
+     "required": true
+    },
+    "next_token": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "StartPipelineRunRequest": {
+   "type": "structure",
+   "members": {
+    "logical_date": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "conf": {
+     "type": "map",
+     "value": {
+      "type": "any"
+     },
+     "documentation": "The run's settings (as people give them)."
+    },
+    "note": {
+     "type": "string",
+     "nullable": true
+    },
+    "confirm_overlap": {
+     "type": "boolean",
+     "default": false,
+     "documentation": "Required true when a run of this pipeline is already queued or running."
+    }
+   }
+  },
+  "Upload": {
+   "type": "structure",
+   "members": {
+    "upload_id": {
+     "type": "string",
+     "required": true
+    },
+    "folder": {
+     "type": "string",
+     "alias": "FolderName",
+     "required": true
+    },
+    "file_name": {
+     "type": "string",
+     "required": true,
+     "documentation": "As it is kept in the folder."
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "uploading",
+      "uploaded",
+      "aborted",
+      "expired"
+     ],
+     "alias": "UploadStatus",
+     "required": true
+    },
+    "size_bytes": {
+     "type": "integer",
+     "required": true
+    },
+    "part_size_bytes": {
+     "type": "integer",
+     "required": true
+    },
+    "parts_total": {
+     "type": "integer",
+     "required": true
+    },
+    "parts_received": {
+     "type": "integer",
+     "required": true
+    },
+    "file_sha256": {
+     "type": "string",
+     "nullable": true,
+     "documentation": "The SHA-256 given at CreateUpload."
+    },
+    "checksum_sha256": {
+     "type": "string",
+     "nullable": true,
+     "documentation": "Once uploaded, the SHA-256 of the parts' SHA-256 digests in order, hex, then `-<parts>`."
+    },
+    "encryption": {
+     "type": "string",
+     "documentation": "How the file is encrypted at rest."
+    },
+    "created_at": {
+     "type": "string",
+     "format": "date-time",
+     "required": true
+    },
+    "expires_at": {
+     "type": "string",
+     "format": "date-time",
+     "required": true,
+     "documentation": "Not completed by then"
+    },
+    "completed_at": {
+     "type": "string",
+     "format": "date-time",
+     "nullable": true
+    },
+    "load": {
+     "shape": "Load",
+     "required": true
+    }
+   }
+  },
+  "UploadList": {
+   "type": "structure",
+   "members": {
+    "items": {
+     "type": "list",
+     "member": {
+      "shape": "Upload"
+     },
+     "required": true
+    },
+    "next_token": {
+     "type": "string",
+     "nullable": true
+    }
+   }
+  },
+  "UploadStatus": {
+   "type": "string",
+   "enum": [
+    "uploading",
+    "uploaded",
+    "aborted",
+    "expired"
+   ]
+  }
+ },
+ "errors": {
+  "ACCESS_KEY_SCOPE": {
+   "python_name": "AccessKeyScopeError",
+   "category": "AccessDenied",
+   "status": 403
+  },
+  "CAPABILITY_UNSUPPORTED": {
+   "python_name": "CapabilityUnsupportedError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "CHECKSUM_MISMATCH": {
+   "python_name": "ChecksumMismatchError",
+   "category": "Validation",
+   "status": 422
+  },
+  "DEPENDENCY_UNAVAILABLE": {
+   "python_name": "DependencyUnavailableError",
+   "category": "ServiceUnavailable",
+   "status": 503
+  },
+  "DOWNSTREAM_UNAVAILABLE": {
+   "python_name": "DownstreamUnavailableError",
+   "category": "ServiceUnavailable",
+   "status": 503
+  },
+  "FEATURE_NOT_ENABLED": {
+   "python_name": "FeatureNotEnabledError",
+   "category": "ResourceNotFound",
+   "status": 404
+  },
+  "FILE_DROPS_NOT_SET_UP": {
+   "python_name": "FileDropsNotSetUpError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "FOLDER_NOT_PERMITTED": {
+   "python_name": "FolderNotPermittedError",
+   "category": "AccessDenied",
+   "status": 403
+  },
+  "IDEMPOTENCY_KEY_REUSED": {
+   "python_name": "IdempotencyKeyReusedError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "INTERNAL_ERROR": {
+   "python_name": "InternalError",
+   "category": "ServiceUnavailable",
+   "status": 503
+  },
+  "NOT_FOUND": {
+   "python_name": "NotFoundError",
+   "category": "ResourceNotFound",
+   "status": 404
+  },
+  "PAYLOAD_TOO_LARGE": {
+   "python_name": "PayloadTooLargeError",
+   "category": "Validation",
+   "status": 413
+  },
+  "PERMISSION_DENIED": {
+   "python_name": "PermissionDeniedError",
+   "category": "AccessDenied",
+   "status": 403
+  },
+  "RATE_LIMITED": {
+   "python_name": "RateLimitedError",
+   "category": "Throttling",
+   "status": 429
+  },
+  "RUN_IN_PROGRESS": {
+   "python_name": "RunInProgressError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "SCHEDULE_PAUSED": {
+   "python_name": "SchedulePausedError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "TOKEN_EXPIRED": {
+   "python_name": "TokenExpiredError",
+   "category": "Authentication",
+   "status": 401
+  },
+  "TOKEN_INVALID": {
+   "python_name": "TokenInvalidError",
+   "category": "Authentication",
+   "status": 401
+  },
+  "UNSUPPORTED_MEDIA_TYPE": {
+   "python_name": "UnsupportedMediaTypeError",
+   "category": "Validation",
+   "status": 415
+  },
+  "UPLOAD_EXPIRED": {
+   "python_name": "UploadExpiredError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "UPLOAD_INCOMPLETE": {
+   "python_name": "UploadIncompleteError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "UPLOAD_NOT_OPEN": {
+   "python_name": "UploadNotOpenError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "VALIDATION_FAILED": {
+   "python_name": "ValidationFailedError",
+   "category": "Validation",
+   "status": 422
+  },
+  "WAREHOUSE_NOT_ACTIVE": {
+   "python_name": "WarehouseNotActiveError",
+   "category": "Conflict",
+   "status": 409
+  },
+  "WORKSPACE_NOT_PERMITTED": {
+   "python_name": "WorkspaceNotPermittedError",
+   "category": "AccessDenied",
+   "status": 403
+  }
+ }
+}

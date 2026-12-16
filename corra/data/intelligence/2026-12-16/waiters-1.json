@@ -1,0 +1,49 @@
+{
+ "version": "1.0",
+ "waiters": {
+  "analysis_run_complete": {
+   "description": "Wait until an analysis run (StartDashboardAnalysis/StartChartAnalysis) is complete; its findings are then on the answer.",
+   "operation": "GetAnalysisRun",
+   "delay": 5,
+   "max_delay": 20,
+   "max_attempts": 120,
+   "acceptors": [
+    {"matcher": "path", "argument": "status", "expected": "complete", "state": "success"},
+    {"matcher": "path", "argument": "status", "expected": ["failed", "cancelled"], "state": "failure"}
+   ]
+  },
+  "answer_insights_ready": {
+   "description": "Wait until the Insights Agent's narrative and follow-up questions for an answer have settled: ready, or unavailable when none could be written (then insights is null).",
+   "operation": "GetAnswerInsights",
+   "delay": 2,
+   "max_delay": 10,
+   "max_attempts": 60,
+   "acceptors": [
+    {"matcher": "path", "argument": "ready", "expected": true, "state": "success"},
+    {"matcher": "path", "argument": "unavailable", "expected": true, "state": "success"}
+   ]
+  },
+  "discovery_run_complete": {
+   "description": "Wait until a data source discovery (rediscovery) run has finished: completed, or reviewing (its model waits for a person's review in Corra). A failed or cancelled run, or one that needs a person's answer (awaiting_input), ends the wait with an error.",
+   "operation": "GetDiscoveryRun",
+   "delay": 10,
+   "max_delay": 60,
+   "max_attempts": 180,
+   "acceptors": [
+    {"matcher": "path", "argument": "status", "expected": ["completed", "reviewing"], "state": "success"},
+    {"matcher": "path", "argument": "status", "expected": ["failed", "cancelled", "awaiting_input"], "state": "failure"}
+   ]
+  },
+  "scheduled_analysis_run_complete": {
+   "description": "Wait until a scheduled analysis run has finished (completed or no_change).",
+   "operation": "GetScheduledAnalysisRun",
+   "delay": 10,
+   "max_delay": 60,
+   "max_attempts": 180,
+   "acceptors": [
+    {"matcher": "path", "argument": "status", "expected": ["completed", "no_change"], "state": "success"},
+    {"matcher": "path", "argument": "status", "expected": ["failed", "blocked", "skipped", "cancelled"], "state": "failure"}
+   ]
+  }
+ }
+}

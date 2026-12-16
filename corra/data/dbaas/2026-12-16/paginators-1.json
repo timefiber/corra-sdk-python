@@ -1,0 +1,133 @@
+{
+ "version": "1.0",
+ "paginators": {
+  "list_alerts": {
+   "operation": "ListAlerts",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_approvals": {
+   "operation": "ListApprovals",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_backup_policies": {
+   "operation": "ListBackupPolicies",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_backups": {
+   "operation": "ListBackups",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_cloud_accounts": {
+   "operation": "ListCloudAccounts",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_connection_pools": {
+   "operation": "ListConnectionPools",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_database_logs": {
+   "operation": "ListDatabaseLogs",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_database_users": {
+   "operation": "ListDatabaseUsers",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_databases": {
+   "operation": "ListDatabases",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_endpoints": {
+   "operation": "ListEndpoints",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_environments": {
+   "operation": "ListEnvironments",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_ip_access_rules": {
+   "operation": "ListIpAccessRules",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_maintenance_events": {
+   "operation": "ListMaintenanceEvents",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_operation_events": {
+   "operation": "ListOperationEvents",
+   "mode": "sequence",
+   "input_token": "after_seq",
+   "limit_key": "limit",
+   "result_key": "items",
+   "sequence_key": "seq",
+   "default_page_size": 100
+  },
+  "list_operations": {
+   "operation": "ListOperations",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_organisation_database_users": {
+   "operation": "ListOrganisationDatabaseUsers",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_private_networks": {
+   "operation": "ListPrivateNetworks",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  },
+  "list_projects": {
+   "operation": "ListProjects",
+   "input_token": "cursor",
+   "output_token": "page.next_cursor",
+   "result_key": "items",
+   "limit_key": "limit"
+  }
+ }
+}

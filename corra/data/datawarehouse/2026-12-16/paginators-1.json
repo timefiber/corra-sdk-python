@@ -1,0 +1,54 @@
+{
+ "version": "1.0",
+ "paginators": {
+  "list_drop_folders": {
+   "operation": "ListDropFolders",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "limit_key": "max_results",
+   "result_key": "items"
+  },
+  "list_files": {
+   "operation": "ListFiles",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "limit_key": "max_results",
+   "result_key": "items"
+  },
+  "list_marts": {
+   "operation": "ListMarts",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "limit_key": "max_results",
+   "result_key": "items"
+  },
+  "list_pipeline_runs": {
+   "operation": "ListPipelineRuns",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "limit_key": "max_results",
+   "result_key": "items"
+  },
+  "list_pipelines": {
+   "operation": "ListPipelines",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "limit_key": "max_results",
+   "result_key": "items"
+  },
+  "list_sources": {
+   "operation": "ListSources",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "limit_key": "max_results",
+   "result_key": "items"
+  },
+  "list_uploads": {
+   "operation": "ListUploads",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "limit_key": "max_results",
+   "result_key": "items"
+  }
+ }
+}

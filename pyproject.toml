@@ -1,0 +1,92 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "corra"
+dynamic = ["version"]
+description = "Corra SDK for Python: clients for Corra Intelligence, Corra Data Warehouse and Corra DBaaS"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Timefiber Co. Nigeria Limited" }]
+keywords = ["corra", "timefiber", "sdk", "data warehouse", "dbaas", "ai agents", "nigeria"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries",
+  "Typing :: Typed",
+]
+dependencies = ["httpx>=0.26,<1"]
+
+[project.optional-dependencies]
+# Sealed credential delivery (Corra DBaaS deliver_database_user_credential_password).
+crypto = ["cryptography>=42"]
+# Development: tests, model generation, docs. `pip install -e ".[dev]"`
+dev = [
+  "pytest>=8",
+  "pytest-xdist>=3",
+  "pytest-timeout>=2",
+  "respx>=0.21",
+  "cryptography>=42",
+  "pyyaml>=6",
+  "mypy>=1.10",
+  "ruff>=0.6",
+]
+docs = ["sphinx>=7.2", "furo>=2024.1.29"]
+
+[project.scripts]
+corra = "corra.cli.main:main"
+
+[project.urls]
+Homepage = "https://corra.timefiber.co/sdk-for-python"
+Documentation = "https://docs.corra.timefiber.co/sdk-for-python/latest/developer-guide/index.html"
+Changelog = "https://github.com/timefiber/corra-sdk-python/blob/main/CHANGELOG.md"
+# Source repository: the one place to change if the GitHub home moves (CI, RELEASING.md and the
+# trusted publisher on PyPI name the same owner/repository).
+Repository = "https://github.com/timefiber/corra-sdk-python"
+Issues = "https://github.com/timefiber/corra-sdk-python/issues"
+
+[tool.hatch.version]
+path = "corra/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["corra"]
+
+[tool.hatch.build.targets.sdist]
+include = ["corra", "tests", "scripts", "models-src", "docs", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE",
+           "SECURITY.md", "pyproject.toml"]
+exclude = ["docs/_build"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: talks to the local Data Warehouse stand-in over real sockets"]
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py39"
+extend-exclude = ["corra/services", "docs/_build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101", "UP006", "UP007", "UP035", "UP037", "UP045", "UP031", "B905", "S311", "S105"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B"]
+"scripts/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.10"
+packages = ["corra"]
+ignore_missing_imports = true
+warn_unused_ignores = false

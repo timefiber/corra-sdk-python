@@ -1,0 +1,1282 @@
+openapi: 3.1.0
+# The public, machine-facing Corra Data Warehouse API: THE single source the Corra SDKs (Python,
+# Java, .NET) are generated from and tested against. Change it only additively within this
+# version (new optional fields, new operations, new error codes); anything else is a new file
+# with a new date. tests/public_api/test_contract.py keeps the served routes equal to it.
+info:
+  title: Corra Data Warehouse API
+  version: "2026-12-16"
+  summary: Upload files into a Corra Data Warehouse secure file drop, and follow sources, marts and pipelines, with a machine credential.
+  description: |
+    A program (a scheduled job, an ETL tool, a Corra SDK) puts CSV files into a
+    secure file drop folder of a Corra Data Warehouse, exactly as a person does in the Data
+    Warehouse console: the same checks, the same encryption with the organisation's own key, the
+    same audit event (`wh.source.file_uploaded`), the same pipeline pick-up.
+
+    ## Endpoint
+
+    One endpoint per Corra cell, on the cell's Data Warehouse console host:
+    `https://{cell}-console.corra.timefiber.co/api/public`. Cell `ng` is Nigeria (production
+    data in AWS Lagos). An SDK takes the cell (`region`) or an explicit endpoint URL.
+
+    ## Authentication: a Corra account access key, OAuth 2.0 client credentials
+
+    Access keys are your ORGANISATION's machine credentials, created, rotated and revoked in
+    Corra home (Corra account → Access keys) by an Organisation Admin (or a product's access
+    administrator). One key works for every Corra product it holds roles in. It is shown once:
+    an access key ID (`CAK…`, 20 characters) and a secret access key (40 characters). It expires
+    (default 90 days, at most one year); two active keys per name allow rotation.
+
+    A key gets exactly what a person with the same Corra Data Warehouse role gets, never more,
+    narrowed by the key's constraints: one environment (`production` or `staging`), one workspace
+    and its drop folders. Every role on the key must name the same environment and workspace.
+    Drop folders are least privilege: a key that names none may use NO folder; every drop folder
+    of the workspace is `["*"]`, stated explicitly.
+
+    | Operations | Needs (any of) | Roles that give it |
+    |---|---|---|
+    | Uploads (`CreateUpload` … `ListUploads`) | `console.files.upload`, `console.sources.manage` | File uploader, Data Engineer |
+    | `ListDropFolders` | the above, or `console.warehouse.read` | all |
+    | `ListSources`, `GetSource`, `ListFiles`, `GetFile` | `console.warehouse.read` | every role but File uploader |
+    | `ListMarts` | `console.marts.read`, `console.marts.edit`, `console.semantics.publish` | every role but File uploader |
+    | `ListPipelines`, `ListPipelineRuns`, `GetPipelineRun`, `GetPipelineOperation` | `console.marts.read` | every role but File uploader |
+    | `StartPipelineRun` | `console.pipelines.run` | Data Engineer |
+
+    The role **File uploader** uploads into its folders and reads its own uploads, nothing else.
+
+    1. `POST https://{cell}-id.corra.timefiber.co/oauth2/token` with
+       `grant_type=client_credentials&resource=urn:corra:api:datawarehouse`, authenticating with
+       HTTP Basic (`client_secret_basic`: the key ID as the user name, the secret as the
+       password, each form-urlencoded first, RFC 6749 §2.3.1). `client_secret_post` is accepted.
+    2. The answer is a bearer access token that lives 900 seconds (`expires_in`). Send it as
+       `Authorization: Bearer <token>` on every call below.
+    3. Cache it; get a new one when fewer than 60 seconds are left, or after any
+       `401 TOKEN_EXPIRED` (retry the call once with the new token). Revoking a key stops new
+       tokens at once, and its tokens already issued are refused here within 60 seconds,
+       usually about 30 (`401 TOKEN_INVALID`): the list of revoked keys is read at least every
+       30 seconds, and access-key calls are refused (`503`) when no list younger than 60
+       seconds can be read.
+
+    ## Uploading a file
+
+    1. `CreateUpload` with the folder, the file name, its size and (recommended) its SHA-256:
+       the answer says the part size (`part_size_bytes`, 8 MiB) and the number of parts.
+    2. `UploadPart` for each part, in any order and in parallel, as raw bytes with the part's
+       SHA-256 (`x-corra-content-sha256`, hex). Sending a part again replaces it (safe to retry).
+    3. `CompleteUpload`: every part must be there. The file then appears in the folder and the
+       pipeline loads it; `GetUpload` reports `load.status` and the rows loaded.
+    4. `AbortUpload` stops an upload and deletes its parts. An upload not completed within
+       24 hours is aborted for you.
+
+    Files are CSV (UTF-8, a first row of lower-case column names), at most 5 GiB. A name
+    already in the folder is refused: a file is never replaced.
+
+    ## Conventions
+
+    - **Idempotency.** Every `POST` takes an `Idempotency-Key` header (8–128 characters of
+      `A-Za-z0-9._:-`; an SDK sends a random UUID per logical call and reuses it on retries).
+      A retry with the same key answers the first result (`Idempotency-Replayed: true`); the
+      same key with a different request is `409 IDEMPOTENCY_KEY_REUSED`; a retry sent while the
+      first call still runs waits for it and answers its result. Keys are remembered for
+      24 hours per access key. `UploadPart` (`PUT`) needs none: sending a part again replaces it.
+    - **Pagination.** List calls take `max_results` and `next_token`, and answer `next_token`
+      (absent or null on the last page). Tokens are opaque.
+    - **Errors.** Every refusal but the token endpoint's is
+      `{"error": {"code", "message", "details", "correlation_id"}}`. Branch on `code` (stable);
+      `message` is for people. The token endpoint answers RFC 6749 errors
+      (`{"error", "error_description"}`).
+    - **Request IDs.** Every answer carries `X-Request-Id` (the same value as
+      `error.correlation_id`). Quote it to Timefiber support.
+    - **Throttling.** `429 RATE_LIMITED` and `503 DOWNSTREAM_UNAVAILABLE` carry `Retry-After`
+      (seconds). Retry them, and network errors, `500`, `502` and `504`, with exponential
+      back-off and jitter (an SDK default of 5 attempts); never retry other `4xx`.
+    - **Rate limits.** Per access key, in one-minute windows. Every answer to a call that was
+      counted (the `429` too) carries `RateLimit-Policy: "access-key";q=1200;w=60` and
+      `RateLimit: "access-key";r=<calls left>;t=<seconds until the window ends>` (the IETF
+      draft's structured fields, as in the Corra Intelligence and Corra DBaaS APIs): slow down
+      before `r` reaches 0. A call refused before it is counted (`401`, a `403` from
+      the key's roles) carries none.
+    - **Limits.** Per access key: 1,200 calls a minute (parts included); 60 token requests a
+      minute (at the Corra account). Per upload: 5 GiB, 640 parts of 8 MiB.
+    - **Times** are RFC 3339 UTC. **Sizes** are bytes.
+  contact:
+    name: Timefiber support
+    url: https://docs.corra.timefiber.co/
+  license:
+    name: Proprietary (Timefiber)
+    identifier: LicenseRef-Timefiber
+servers:
+  - url: https://{cell}-console.corra.timefiber.co/api/public
+    description: A Corra cell's Data Warehouse endpoint.
+    variables:
+      cell:
+        default: ng
+        enum: [ng, stg, dev]
+        description: "`ng`: Nigeria (production). `stg` and `dev` are Timefiber's own."
+security:
+  - corraAccessKey: []
+tags:
+  - name: Identity
+  - name: Drop folders
+  - name: Uploads
+  - name: Sources
+  - name: Marts
+  - name: Pipelines
+paths:
+  /dw/v1/caller-identity:
+    get:
+      operationId: GetCallerIdentity
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Identity]
+      summary: Who this access key is, and what it may do
+      responses:
+        "200":
+          description: The access key behind the token.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CallerIdentity"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/drop-folders:
+    get:
+      operationId: ListDropFolders
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Drop folders]
+      summary: The drop folders this access key may upload into
+      parameters:
+        - $ref: "#/components/parameters/MaxResults"
+        - $ref: "#/components/parameters/NextToken"
+      responses:
+        "200":
+          description: One page of folders, by name.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DropFolderList"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/uploads:
+    post:
+      operationId: CreateUpload
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Uploads]
+      summary: Start uploading a CSV file into a drop folder
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateUploadRequest"}
+      responses:
+        "201":
+          description: The upload, open for its parts.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+            Idempotency-Replayed: {$ref: "#/components/headers/Idempotency-Replayed"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+    get:
+      operationId: ListUploads
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Uploads]
+      summary: Uploads into this key's folders, the newest first
+      parameters:
+        - name: folder
+          in: query
+          required: false
+          description: Only this folder's uploads (one of the key's folders).
+          schema: {$ref: "#/components/schemas/FolderName"}
+        - name: status
+          in: query
+          required: false
+          schema: {$ref: "#/components/schemas/UploadStatus"}
+        - $ref: "#/components/parameters/MaxResults"
+        - $ref: "#/components/parameters/NextToken"
+      responses:
+        "200":
+          description: One page of uploads.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UploadList"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/uploads/{upload_id}:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    get:
+      operationId: GetUpload
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Uploads]
+      summary: An upload, and once complete what the pipeline did with the file
+      responses:
+        "200":
+          description: The upload.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/uploads/{upload_id}/parts/{part_number}:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+      - name: part_number
+        in: path
+        required: true
+        schema: {type: integer, minimum: 1, maximum: 10000}
+    put:
+      operationId: UploadPart
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Uploads]
+      summary: One part of the file, as raw bytes
+      description: |
+        Exactly `part_size_bytes` bytes (the last part: what is left). Parts may be sent in any
+        order and in parallel. Sending a part again replaces it, so a retry is always safe. Part
+        1 must start with the header row.
+      parameters:
+        - name: x-corra-content-sha256
+          in: header
+          required: true
+          description: The part's SHA-256, lower-case hex (64 characters).
+          schema: {type: string, pattern: "^[0-9a-fA-F]{64}$"}
+        - name: Content-MD5
+          in: header
+          required: false
+          description: Optional. The part's MD5, base64 (RFC 1864); checked when sent.
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary, contentMediaType: application/octet-stream}
+      responses:
+        "200":
+          description: The part arrived intact and is stored.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PartReceipt"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+        "415": {$ref: "#/components/responses/UnsupportedMediaType"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/uploads/{upload_id}/complete:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    post:
+      operationId: CompleteUpload
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Uploads]
+      summary: Finish an upload; the file is then in the folder
+      description: Completing an upload that is already complete answers it again.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The upload, `status` `uploaded`.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+            Idempotency-Replayed: {$ref: "#/components/headers/Idempotency-Replayed"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/uploads/{upload_id}/abort:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    post:
+      operationId: AbortUpload
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Uploads]
+      summary: Stop an upload; the parts sent are deleted
+      description: Aborting an upload that is already aborted or expired answers it again.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The upload, `status` `aborted` (or `expired`).
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+            Idempotency-Replayed: {$ref: "#/components/headers/Idempotency-Replayed"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Upload"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/drop-folders/{folder}/files:
+    parameters:
+      - $ref: "#/components/parameters/Folder"
+    get:
+      operationId: ListFiles
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Drop folders]
+      summary: A drop folder's files, the newest first, and what the pipeline did with each
+      description: |
+        Needs `console.warehouse.read` (every Data Warehouse role but File uploader), and the
+        folder must be one of the key's folders (`["*"]`: every folder). The folder's 100 most
+        recent files, as people see them in the Data Warehouse console; never a file's content.
+      parameters:
+        - $ref: "#/components/parameters/MaxResults"
+        - $ref: "#/components/parameters/NextToken"
+      responses:
+        "200":
+          description: One page of files.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FileList"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/drop-folders/{folder}/files/{file_name}:
+    parameters:
+      - $ref: "#/components/parameters/Folder"
+      - name: file_name
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 255}
+    get:
+      operationId: GetFile
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Drop folders]
+      summary: One file of a drop folder, and its load status
+      description: As `ListFiles`, for one file among the folder's 100 most recent.
+      responses:
+        "200":
+          description: The file.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/File"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/sources:
+    get:
+      operationId: ListSources
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Sources]
+      summary: The workspace's sources, their health, freshness and reconciliation
+      description: Needs `console.warehouse.read` (every Data Warehouse role but File uploader).
+      parameters:
+        - $ref: "#/components/parameters/MaxResults"
+        - $ref: "#/components/parameters/NextToken"
+      responses:
+        "200":
+          description: One page of sources.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SourceList"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/sources/{source_id}:
+    parameters:
+      - name: source_id
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+    get:
+      operationId: GetSource
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Sources]
+      summary: One source, with its reconciliation and data quality
+      description: Needs `console.warehouse.read`.
+      responses:
+        "200":
+          description: The source.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Source"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/marts:
+    get:
+      operationId: ListMarts
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Marts]
+      summary: The marts of the key's workspace
+      description: |
+        Needs `console.marts.read` (or `console.marts.edit` / `console.semantics.publish`), as
+        the Mart Builder's list does for people. `FEATURE_NOT_ENABLED` (404) when the Mart
+        Builder is not switched on for the organisation.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: {type: string, enum: [active, archived]}
+        - $ref: "#/components/parameters/MaxResults"
+        - $ref: "#/components/parameters/NextToken"
+      responses:
+        "200":
+          description: One page of marts, the most recently changed first.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MartList"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/pipelines:
+    get:
+      operationId: ListPipelines
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Pipelines]
+      summary: The environment's active pipelines
+      description: Needs `console.marts.read`, as the Pipelines page does for people.
+      parameters:
+        - $ref: "#/components/parameters/MaxResults"
+        - $ref: "#/components/parameters/NextToken"
+      responses:
+        "200":
+          description: One page of pipelines.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PipelineList"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/pipelines/{pipeline_id}/runs:
+    parameters:
+      - $ref: "#/components/parameters/PipelineId"
+    get:
+      operationId: ListPipelineRuns
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Pipelines]
+      summary: A pipeline's runs, the newest first
+      description: Needs `console.marts.read`.
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: The runtime's state, e.g. `queued`, `running`, `success`, `failed`.
+          schema: {type: string, maxLength: 40}
+        - $ref: "#/components/parameters/MaxResults"
+        - $ref: "#/components/parameters/NextToken"
+      responses:
+        "200":
+          description: One page of runs.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PipelineRunList"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      operationId: StartPipelineRun
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Pipelines]
+      summary: Start a run of a pipeline
+      description: |
+        Needs `console.pipelines.run` (the Data Engineer role), exactly as "Trigger run" does for
+        people. Accepted (`202`) as an operation: poll `GetPipelineOperation` until `state` is
+        `succeeded` (its `result.run_id` is the run: pass it to `GetPipelineRun`) or `failed`. `RUN_IN_PROGRESS` (409) when a run
+        is already queued or running and `confirm_overlap` is not true; `SCHEDULE_PAUSED` (409).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StartPipelineRunRequest"}
+      responses:
+        "202":
+          description: The run was asked for.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+            Idempotency-Replayed: {$ref: "#/components/headers/Idempotency-Replayed"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PipelineOperation"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/pipelines/{pipeline_id}/runs/{run_id}:
+    parameters:
+      - $ref: "#/components/parameters/PipelineId"
+      - name: run_id
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 64}
+    get:
+      operationId: GetPipelineRun
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Pipelines]
+      summary: One run, with its tasks
+      description: Needs `console.marts.read`.
+      responses:
+        "200":
+          description: The run.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PipelineRunDetail"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+  /dw/v1/pipeline-operations/{operation_id}:
+    parameters:
+      - name: operation_id
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 64}
+    get:
+      operationId: GetPipelineOperation
+      x-corra-machine: true
+      x-corra-availability: available
+      tags: [Pipelines]
+      summary: An accepted pipeline command (a started run), until it finishes
+      description: Needs `console.marts.read`.
+      responses:
+        "200":
+          description: The operation.
+          headers:
+            X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+            RateLimit: {$ref: "#/components/headers/RateLimit"}
+            RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PipelineOperation"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/Throttled"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+        default: {$ref: "#/components/responses/Error"}
+
+components:
+  securitySchemes:
+    corraAccessKey:
+      type: oauth2
+      description: |
+        A Corra account access key exchanged at the cell's Corra account token endpoint
+        (`x-corra-token-url-template`, with `resource=urn:corra:api:datawarehouse`) for a
+        900-second bearer token. The key's Corra Data Warehouse roles and their constraints
+        decide what it may do here.
+      x-corra-token-url-template: https://{cell}-id.corra.timefiber.co/oauth2/token
+      x-corra-resource: urn:corra:api:datawarehouse
+      flows:
+        clientCredentials:
+          tokenUrl: https://ng-id.corra.timefiber.co/oauth2/token
+          scopes: {}
+
+  headers:
+    X-Request-Id:
+      description: This request's ID (also `error.correlation_id`).
+      schema: {type: string}
+    Retry-After:
+      description: Seconds to wait before retrying.
+      schema: {type: integer, minimum: 1}
+    Idempotency-Replayed:
+      description: "`true` when this is the remembered answer to an earlier call with the same key."
+      schema: {type: string, enum: ["true"]}
+    RateLimit:
+      description: |
+        This access key's count in the current window (IETF `RateLimit` header, structured
+        field): `r` the calls left (this one counted), `t` the seconds until the window ends.
+      schema: {type: string, examples: ['"access-key";r=1187;t=42']}
+    RateLimit-Policy:
+      description: |
+        The limit (IETF `RateLimit-Policy` header, structured field): `q` calls per window of `w`
+        seconds, per access key.
+      schema: {type: string, examples: ['"access-key";q=1200;w=60']}
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: One per logical call; reuse it on every retry of that call.
+      schema: {type: string, minLength: 8, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$"}
+    UploadId:
+      name: upload_id
+      in: path
+      required: true
+      schema: {type: string, pattern: "^upl_[A-Za-z0-9]{1,60}$", examples: [upl_01JF3Q8Y5N2W0R7T6V4X9Z1B3C]}
+    Folder:
+      name: folder
+      in: path
+      required: true
+      description: A drop folder's name (one of the key's folders).
+      schema: {$ref: "#/components/schemas/FolderName"}
+    PipelineId:
+      name: pipeline_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 64}
+    MaxResults:
+      name: max_results
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    NextToken:
+      name: next_token
+      in: query
+      required: false
+      description: The `next_token` of the previous page.
+      schema: {type: string, maxLength: 512}
+
+  responses:
+    Error:
+      description: A refusal.
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    Unauthorized:
+      description: "`TOKEN_INVALID` (missing, unknown, or its access key was revoked) or `TOKEN_EXPIRED`."
+      headers:
+        WWW-Authenticate: {schema: {type: string, examples: ['Bearer error="invalid_token"']}}
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    Forbidden:
+      description: |
+        `PERMISSION_DENIED` (`details.permission`: the grants any one of which the operation
+        needs; the key's roles give none of them), `FOLDER_NOT_PERMITTED` (`details.folder`: the
+        folder is not one of this key's), `ACCESS_KEY_SCOPE` (the key's Data Warehouse roles name
+        no environment and workspace, or more than one, or one not available here),
+        `WORKSPACE_NOT_PERMITTED`.
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    NotFound:
+      description: |
+        `NOT_FOUND`: no such upload, source, folder, file, pipeline, run or operation for this
+        access key's organisation, environment and workspace. `FEATURE_NOT_ENABLED`: Mart Builder
+        and Pipelines are not switched on for the organisation.
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    Conflict:
+      description: |
+        `UPLOAD_NOT_OPEN` (`details.status`), `UPLOAD_EXPIRED`, `UPLOAD_INCOMPLETE`
+        (`details.missing_parts`), `WAREHOUSE_NOT_ACTIVE`, `FILE_DROPS_NOT_SET_UP`,
+        `RUN_IN_PROGRESS`, `SCHEDULE_PAUSED`, `CAPABILITY_UNSUPPORTED`, `IDEMPOTENCY_KEY_REUSED`.
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    ValidationFailed:
+      description: |
+        `VALIDATION_FAILED` (`details.fields`: field → what is wrong; e.g. a file name already
+        in the folder, a part of the wrong size, a first row that is not column names) or
+        `CHECKSUM_MISMATCH` (`details.part_number`: the part changed on the way; send it again).
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    PayloadTooLarge:
+      description: "`PAYLOAD_TOO_LARGE`: a part over 8 MiB + 64 KiB."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    UnsupportedMediaType:
+      description: "`UNSUPPORTED_MEDIA_TYPE`: send the part as `application/octet-stream`."
+      headers:
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    Throttled:
+      description: |
+        `RATE_LIMITED` (`details.retry_after_seconds`): this access key made more calls than its
+        limit in the current window. Retry after `Retry-After` seconds.
+      headers:
+        Retry-After: {$ref: "#/components/headers/Retry-After"}
+        RateLimit: {$ref: "#/components/headers/RateLimit"}
+        RateLimit-Policy: {$ref: "#/components/headers/RateLimit-Policy"}
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+    Unavailable:
+      description: "`DOWNSTREAM_UNAVAILABLE`: nothing was changed. Retry after `Retry-After` seconds."
+      headers:
+        Retry-After: {$ref: "#/components/headers/Retry-After"}
+        X-Request-Id: {$ref: "#/components/headers/X-Request-Id"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              pattern: "^[A-Z][A-Z0-9_]*$"
+              description: |
+                Stable. Known codes: TOKEN_INVALID, TOKEN_EXPIRED, PERMISSION_DENIED,
+                ACCESS_KEY_SCOPE, WORKSPACE_NOT_PERMITTED, FOLDER_NOT_PERMITTED, NOT_FOUND,
+                FEATURE_NOT_ENABLED, RUN_IN_PROGRESS, SCHEDULE_PAUSED, CAPABILITY_UNSUPPORTED,
+                DEPENDENCY_UNAVAILABLE, VALIDATION_FAILED, CHECKSUM_MISMATCH, UPLOAD_NOT_OPEN, UPLOAD_EXPIRED,
+                UPLOAD_INCOMPLETE, WAREHOUSE_NOT_ACTIVE, FILE_DROPS_NOT_SET_UP,
+                IDEMPOTENCY_KEY_REUSED, PAYLOAD_TOO_LARGE, UNSUPPORTED_MEDIA_TYPE, RATE_LIMITED,
+                DOWNSTREAM_UNAVAILABLE, INTERNAL_ERROR. New codes may be added: treat an unknown
+                code by its HTTP status.
+            message: {type: string}
+            details: {type: object, additionalProperties: true}
+            correlation_id: {type: [string, "null"]}
+
+    FolderName:
+      type: string
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+      examples: [daily-export]
+
+    CallerIdentity:
+      type: object
+      required: [principal_type, access_key_id, organisation_id, environment, workspace_id, roles,
+                 folders, permissions, expires_at, token_expires_at]
+      properties:
+        principal_type: {type: string, enum: [access_key]}
+        access_key_id: {type: string, examples: [CAKQ2D7N4V6X2Z3B5C7H]}
+        organisation_id: {type: string, description: The organisation's Corra Data Warehouse ID.}
+        environment: {type: string, enum: [production, staging]}
+        workspace_id: {type: string}
+        roles:
+          type: array
+          description: The key's Corra Data Warehouse roles that act in this environment and workspace.
+          items: {type: string}
+          examples: [[file_uploader]]
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the access key itself expires; null when the token does not say.
+        token_expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the token this call was made with expires (get a new one before).
+        folders:
+          type: array
+          description: |
+            The drop folders the key may use (upload into, and read the files of). Empty: none
+            (a key's folders are never "all" by default); `["*"]`: every drop folder of the
+            workspace, as the key states it explicitly.
+          items: {type: string}
+        permissions:
+          type: array
+          description: The Data Warehouse grants the key's roles give it here.
+          items: {type: string}
+          examples: [[console.files.upload]]
+
+    DropFolder:
+      type: object
+      required: [name, source_id, source_name]
+      properties:
+        name: {$ref: "#/components/schemas/FolderName"}
+        source_id: {type: string, description: The secure file drop source that reads the folder.}
+        source_name: {type: string}
+        max_file_bytes: {type: integer, examples: [5368709120]}
+    DropFolderList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DropFolder"}
+        next_token: {type: [string, "null"]}
+
+    CreateUploadRequest:
+      type: object
+      required: [folder, file_name, size_bytes]
+      additionalProperties: false
+      properties:
+        folder: {$ref: "#/components/schemas/FolderName"}
+        file_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: |
+            Ends `.csv`. Kept as letters, digits, `.`, `_` and `-` (anything else becomes `_`);
+            the answer's `file_name` is the name it is kept under.
+        size_bytes: {type: integer, minimum: 1, maximum: 5368709120}
+        sha256:
+          type: string
+          pattern: "^[0-9a-fA-F]{64}$"
+          description: |
+            Recommended: the whole file's SHA-256, hex. Recorded with the upload and in the
+            audit event; every part is checked against its own SHA-256 on arrival.
+        content_type:
+          type: string
+          description: Optional; a CSV type (`text/csv` by default).
+
+    UploadStatus:
+      type: string
+      enum: [uploading, uploaded, aborted, expired]
+
+    LoadStatus:
+      type: string
+      description: |
+        What the pipeline did with the file once uploaded. `waiting` (not picked up yet),
+        `loading`, `loaded` (see `rows_loaded`), `held` (its columns changed; a person must
+        decide), `failed`, `paused` (the source is paused), `none` (not uploaded).
+      enum: [none, waiting, loading, loaded, held, failed, paused]
+
+    Load:
+      type: object
+      required: [status]
+      properties:
+        status: {$ref: "#/components/schemas/LoadStatus"}
+        status_label: {type: [string, "null"]}
+        rows_loaded: {type: [integer, "null"]}
+        rows_quarantined: {type: [integer, "null"]}
+        loaded_at: {type: [string, "null"], format: date-time}
+
+    Upload:
+      type: object
+      required: [upload_id, folder, file_name, status, size_bytes, part_size_bytes, parts_total,
+                 parts_received, created_at, expires_at, load]
+      properties:
+        upload_id: {type: string, examples: [upl_01JF3Q8Y5N2W0R7T6V4X9Z1B3C]}
+        folder: {$ref: "#/components/schemas/FolderName"}
+        file_name: {type: string, description: As it is kept in the folder.}
+        status: {$ref: "#/components/schemas/UploadStatus"}
+        size_bytes: {type: integer}
+        part_size_bytes: {type: integer, examples: [8388608]}
+        parts_total: {type: integer}
+        parts_received: {type: integer}
+        file_sha256: {type: [string, "null"], description: The SHA-256 given at CreateUpload.}
+        checksum_sha256:
+          type: [string, "null"]
+          description: Once uploaded, the SHA-256 of the parts' SHA-256 digests in order, hex, then `-<parts>`.
+        encryption: {type: string, description: How the file is encrypted at rest.}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, description: Not completed by then, it is aborted.}
+        completed_at: {type: [string, "null"], format: date-time}
+        load: {$ref: "#/components/schemas/Load"}
+    UploadList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Upload"}
+        next_token: {type: [string, "null"]}
+
+    PartReceipt:
+      type: object
+      required: [upload_id, part_number, size_bytes, sha256, parts_received]
+      properties:
+        upload_id: {type: string}
+        part_number: {type: integer}
+        size_bytes: {type: integer}
+        sha256: {type: string}
+        parts_received: {type: integer}
+
+    File:
+      type: object
+      required: [name, size_bytes, status, status_label]
+      properties:
+        name: {type: string}
+        size_bytes: {type: integer}
+        uploaded_at: {type: [string, "null"], format: date-time}
+        status:
+          type: string
+          description: "`waiting`, `loading`, `loaded`, `held`, `failed` or `paused`."
+        status_label: {type: string}
+        rows_loaded: {type: [integer, "null"]}
+        rows_quarantined: {type: [integer, "null"]}
+        loaded_at: {type: [string, "null"], format: date-time}
+    FileList:
+      type: object
+      required: [folder, items]
+      properties:
+        folder: {$ref: "#/components/schemas/FolderName"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/File"}
+        next_token: {type: [string, "null"]}
+
+    Reconciliation:
+      type: object
+      required: [status, detail]
+      properties:
+        status: {type: string, enum: [matched, held, pending, not_run]}
+        checked_at: {type: [string, "null"], format: date-time}
+        detail: {type: string}
+    DataQuality:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [passing, warning, held, not_run]}
+        checks_passed: {type: integer}
+        checks_total: {type: integer}
+        detail: {type: [string, "null"]}
+    Source:
+      type: object
+      required: [source_id, name, kind, mode, dataset, status, freshness, quarantined_rows,
+                 schema_changes_pending, reconciliation, data_quality]
+      properties:
+        source_id: {type: string}
+        name: {type: string}
+        kind:
+          type: string
+          description: "`postgres_replica`, `secure_file_drop`, `event_stream`, `oracle_database` (more may be added)."
+        mode: {type: string, description: "`cdc`, `batch` or `events`."}
+        dataset: {type: string}
+        folder: {type: [string, "null"], description: A secure file drop's folder.}
+        status:
+          type: string
+          description: Pipeline health (`awaiting_approval`, `loading`, `healthy`, `failed`, `paused`, …).
+        status_reason: {type: [string, "null"]}
+        freshness: {type: string, description: "`fresh`, `stale` or `not_loaded`."}
+        watermark_at: {type: [string, "null"], format: date-time}
+        lag_seconds: {type: [integer, "null"]}
+        quarantined_rows: {type: integer}
+        schema_changes_pending: {type: integer}
+        reconciliation: {$ref: "#/components/schemas/Reconciliation"}
+        data_quality: {$ref: "#/components/schemas/DataQuality"}
+    SourceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Source"}
+        next_token: {type: [string, "null"]}
+
+    Mart:
+      type: object
+      required: [mart_id, key, name, status, stage, workspace_id, destination_schema,
+                 created_at, updated_at]
+      properties:
+        mart_id: {type: string}
+        key: {type: string}
+        name: {type: string}
+        description: {type: [string, "null"]}
+        status: {type: string, enum: [active, archived]}
+        stage: {type: string, description: A plain word for where the mart is.}
+        lifecycle:
+          type: [string, "null"]
+          description: "The one lifecycle word's key, e.g. `designing`, `building`, `published`."
+        workspace_id: {type: string}
+        destination_schema: {type: string}
+        publish_schema: {type: [string, "null"]}
+        latest_version: {type: [integer, "null"]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    MartList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Mart"}
+        next_token: {type: [string, "null"]}
+
+    RunBrief:
+      type: object
+      required: [run_id, state, status]
+      properties:
+        run_id: {type: string}
+        display_id: {type: [string, "null"]}
+        state: {type: string}
+        status: {type: string}
+        started_at: {type: [string, "null"], format: date-time}
+        ended_at: {type: [string, "null"], format: date-time}
+    Pipeline:
+      type: object
+      required: [pipeline_id, name, title, purpose, lifecycle, schedule_state, updated_at]
+      properties:
+        pipeline_id: {type: string}
+        name: {type: string}
+        title: {type: string}
+        purpose: {type: string}
+        lifecycle: {type: string, enum: [active, archived]}
+        schedule: {type: [string, "null"]}
+        schedule_state: {type: string, description: "`not_deployed`, `active`, `paused` or `unknown`."}
+        deployed_commit: {type: [string, "null"]}
+        last_run:
+          oneOf:
+            - {$ref: "#/components/schemas/RunBrief"}
+            - {type: "null"}
+        updated_at: {type: string, format: date-time}
+    PipelineList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Pipeline"}
+        next_token: {type: [string, "null"]}
+
+    PipelineRun:
+      type: object
+      required: [run_id, runtime_run_id, pipeline_id, state, status, sync_status, trigger_source]
+      properties:
+        run_id: {type: string, description: Corra's id of the run (GetPipelineRun).}
+        runtime_run_id: {type: string, description: The pipeline runtime's own run id, verbatim.}
+        display_id: {type: [string, "null"], examples: [RUN-00042]}
+        pipeline_id: {type: string}
+        state: {type: string, description: The runtime's state, verbatim.}
+        status:
+          type: string
+          description: "`queued`, `running`, `retrying`, `skipped`, `succeeded`, `failed`, `upstream_failed`, `stop_requested`, `cancelled` or `unknown`."
+        sync_status:
+          type: string
+          description: "`synced`, `pending`, `unknown` or `disconnected` (the runtime could not be read: NOT a failure)."
+        trigger_source: {type: string, description: "`manual`, `schedule`, `release`, `backfill`, `external` or `refresh`."}
+        logical_date: {type: [string, "null"], format: date-time}
+        data_interval_start: {type: [string, "null"], format: date-time}
+        data_interval_end: {type: [string, "null"], format: date-time}
+        queued_at: {type: [string, "null"], format: date-time}
+        started_at: {type: [string, "null"], format: date-time}
+        ended_at: {type: [string, "null"], format: date-time}
+        commit_id: {type: [string, "null"]}
+        note: {type: [string, "null"]}
+    PipelineRunList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/PipelineRun"}
+        next_token: {type: [string, "null"]}
+    RunTask:
+      type: object
+      required: [task_id, map_index, state, status, try_number]
+      properties:
+        task_id: {type: string}
+        map_index: {type: integer}
+        state: {type: string}
+        status: {type: string}
+        try_number: {type: integer}
+        started_at: {type: [string, "null"], format: date-time}
+        ended_at: {type: [string, "null"], format: date-time}
+        duration_seconds: {type: [number, "null"]}
+        rows_read: {type: [integer, "null"]}
+        rows_inserted: {type: [integer, "null"]}
+    PipelineRunDetail:
+      allOf:
+        - $ref: "#/components/schemas/PipelineRun"
+        - type: object
+          required: [tasks]
+          properties:
+            tasks:
+              type: array
+              items: {$ref: "#/components/schemas/RunTask"}
+
+    StartPipelineRunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        logical_date: {type: [string, "null"], format: date-time}
+        conf: {type: object, additionalProperties: true, description: The run's settings (as people give them).}
+        note: {type: [string, "null"], maxLength: 1000}
+        confirm_overlap:
+          type: boolean
+          default: false
+          description: Required true when a run of this pipeline is already queued or running.
+    PipelineOperationResult:
+      type: object
+      description: |
+        What a succeeded operation made. A `trigger` (`StartPipelineRun`) always names the run it
+        started: `run_id` (pass it to `GetPipelineRun`) and `runtime_run_id`. Operations people
+        started in Corra (retry, stop, backfill, pause) may carry more fields.
+      additionalProperties: true
+      properties:
+        run_id: {type: [string, "null"], description: Corra's id of the run (GetPipelineRun).}
+        runtime_run_id: {type: [string, "null"], description: The pipeline runtime's own run id, verbatim.}
+    PipelineOperationError:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string, description: "Why it failed: a stable code (the pipeline runtime's refusal, or that Corra could not confirm the outcome)."}
+        message: {type: string}
+    PipelineOperation:
+      type: object
+      required: [operation_id, kind, state, created_at]
+      properties:
+        operation_id: {type: string}
+        kind: {type: string, examples: [trigger]}
+        state: {type: string, description: "`accepted`, `running`, `succeeded`, `failed`, `unknown` or `cancelled`."}
+        pipeline_id: {type: [string, "null"]}
+        resource: {type: [object, "null"], additionalProperties: true}
+        result:
+          description: Once succeeded, what it made. Null until then.
+          oneOf:
+            - {$ref: "#/components/schemas/PipelineOperationResult"}
+            - {type: "null"}
+        error:
+          description: Once failed (or `unknown`), why. Null otherwise.
+          oneOf:
+            - {$ref: "#/components/schemas/PipelineOperationError"}
+            - {type: "null"}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: [string, "null"], format: date-time}

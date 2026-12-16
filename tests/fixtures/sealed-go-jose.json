@@ -1,0 +1,16 @@
+{
+ "compact": "eyJhbGciOiJFQ0RILUVTK0EyNTZLVyIsImNvcnJhX2JpbmQiOiJyZXZlYWw6dGVuYW50cy90L2RhdGFiYXNlcy9kL2FwcEB2MyIsImVuYyI6IkEyNTZHQ00iLCJlcGsiOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJhbWV4MEJjYWlOaWRQdnJWVzVQeG9Xb3JMN2haZnoxeVV6VHo2cTZFeUE4IiwieSI6ImY4TWVGVldQb20zODVOOUZidVMzZlhUSnZQWU5idkdVUHNzY2lLS0xfbXMifSwia2lkIjoiY29ycmEtc2RrLXB5dGhvbi1maXh0dXJlIn0.Fftq0xrTQIYht5HZxt5DqHEq-DsyJH_1cdWRjIVYuo1ya02eDhZuQg.5EkX1BtRvZZPRg6b.WneQB0IIWY7w5gXKy0YYuAwl8IEPSqe2ow.wNk56b7GQKw5PEx87cYdOA",
+ "corra_bind": "reveal:tenants/t/databases/d/app@v3",
+ "plaintext": "Example-Pa55word-not-real",
+ "private_jwk": {
+  "use": "enc",
+  "kty": "EC",
+  "kid": "corra-sdk-python-fixture",
+  "crv": "P-256",
+  "alg": "ECDH-ES+A256KW",
+  "x": "b0Is9fAWfyIA7SgH6uCyyR2gWZKrKYMCGLz5mB2hX68",
+  "y": "3dABjxAcfBxO-_vVqgSMoUGFdSht7HMhWGsE7TB-pYA",
+  "d": "E6lp5P0Ve3r5XTjONlPPzX9wsktBvJsiy6JeNbpHdlI"
+ },
+ "producer": "go-jose v4 (as tf-corra-dbaas-api internal/platform/sealing)"
+}

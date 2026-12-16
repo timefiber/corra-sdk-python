@@ -1,0 +1,39 @@
+{
+ "version": "1.0",
+ "waiters": {
+  "pipeline_run_complete": {
+   "description": "Wait until a pipeline run (StartPipelineRun) has finished: succeeded ends the wait; failed, upstream_failed, skipped or cancelled end it with an error.",
+   "operation": "GetPipelineRun",
+   "delay": 15,
+   "max_delay": 60,
+   "max_attempts": 240,
+   "acceptors": [
+    {"matcher": "path", "argument": "status", "expected": "succeeded", "state": "success"},
+    {"matcher": "path", "argument": "status", "expected": ["failed", "upstream_failed", "skipped", "cancelled"], "state": "failure"}
+   ]
+  },
+  "upload_completed": {
+   "description": "Wait until an upload is complete (status uploaded), e.g. one another process is sending. aborted or expired end the wait with an error.",
+   "operation": "GetUpload",
+   "delay": 5,
+   "max_delay": 30,
+   "max_attempts": 120,
+   "acceptors": [
+    {"matcher": "path", "argument": "status", "expected": "uploaded", "state": "success"},
+    {"matcher": "path", "argument": "status", "expected": ["aborted", "expired"], "state": "failure"}
+   ]
+  },
+  "upload_loaded": {
+   "description": "Wait until Corra Data Warehouse has loaded an uploaded file (load.status loaded). held (its columns changed; a person must decide) or failed loads, and aborted or expired uploads, end the wait with an error whose last_response is the upload.",
+   "operation": "GetUpload",
+   "delay": 5,
+   "max_delay": 30,
+   "max_attempts": 120,
+   "acceptors": [
+    {"matcher": "path", "argument": "load.status", "expected": "loaded", "state": "success"},
+    {"matcher": "path", "argument": "load.status", "expected": ["held", "failed"], "state": "failure"},
+    {"matcher": "path", "argument": "status", "expected": ["aborted", "expired"], "state": "failure"}
+   ]
+  }
+ }
+}

@@ -1,0 +1,124 @@
+{
+ "version": "1.0",
+ "paginators": {
+  "list_agent_runs": {
+   "operation": "ListAgentRuns",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_change_reports": {
+   "operation": "ListChangeReports",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_charts": {
+   "operation": "ListCharts",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_conversations": {
+   "operation": "ListConversations",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_dashboard_pages": {
+   "operation": "ListDashboardPages",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_dashboards": {
+   "operation": "ListDashboards",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_data_sources": {
+   "operation": "ListDataSources",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_discovery_runs": {
+   "operation": "ListDiscoveryRuns",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_scheduled_analyses": {
+   "operation": "ListScheduledAnalyses",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_scheduled_analysis_runs": {
+   "operation": "ListScheduledAnalysisRuns",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_segment_exports": {
+   "operation": "ListSegmentExports",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_segment_runs": {
+   "operation": "ListSegmentRuns",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_segments": {
+   "operation": "ListSegments",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_semantic_models": {
+   "operation": "ListSemanticModels",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_upload_jobs": {
+   "operation": "ListUploadJobs",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_usable_data_sources": {
+   "operation": "ListUsableDataSources",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  },
+  "list_workspaces": {
+   "operation": "ListWorkspaces",
+   "input_token": "next_token",
+   "output_token": "next_token",
+   "result_key": "items",
+   "limit_key": "max_results"
+  }
+ }
+}

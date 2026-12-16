@@ -1,0 +1,238 @@
+{
+ "version": "1.0",
+ "generated_from": "x-corra-waiters",
+ "waiters": {
+  "approval_decided": {
+   "description": "Wait until GetApproval answers status approved, executing, executed; rejected, cancelled, expired, execution_failed (or 404) end the wait with an error. Checks every 30 s for up to 604800 s.",
+   "operation": "GetApproval",
+   "delay": 30,
+   "max_delay": 30,
+   "max_wait_seconds": 604800,
+   "status_schema": "ApprovalStatus",
+   "acceptors": [
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "approved",
+      "executing",
+      "executed"
+     ],
+     "state": "success"
+    },
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "rejected",
+      "cancelled",
+      "expired",
+      "execution_failed"
+     ],
+     "state": "failure"
+    },
+    {
+     "matcher": "error_status",
+     "expected": 404,
+     "state": "failure"
+    }
+   ]
+  },
+  "approval_executed": {
+   "description": "Wait until GetApproval answers status executed; rejected, cancelled, expired, execution_failed (or 404) end the wait with an error. Checks every 30 s for up to 604800 s.",
+   "operation": "GetApproval",
+   "delay": 30,
+   "max_delay": 30,
+   "max_wait_seconds": 604800,
+   "status_schema": "ApprovalStatus",
+   "acceptors": [
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "executed"
+     ],
+     "state": "success"
+    },
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "rejected",
+      "cancelled",
+      "expired",
+      "execution_failed"
+     ],
+     "state": "failure"
+    },
+    {
+     "matcher": "error_status",
+     "expected": 404,
+     "state": "failure"
+    }
+   ]
+  },
+  "backup_completed": {
+   "description": "Wait until GetBackup answers status succeeded; failed, expired, deleting (or 404) end the wait with an error. Checks every 15 s for up to 21600 s.",
+   "operation": "GetBackup",
+   "delay": 15,
+   "max_delay": 15,
+   "max_wait_seconds": 21600,
+   "status_schema": "Backup.status",
+   "acceptors": [
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "succeeded"
+     ],
+     "state": "success"
+    },
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "failed",
+      "expired",
+      "deleting"
+     ],
+     "state": "failure"
+    },
+    {
+     "matcher": "error_status",
+     "expected": 404,
+     "state": "failure"
+    }
+   ]
+  },
+  "database_available": {
+   "description": "Wait until GetDatabase answers status available; failed, deleting (or 404) end the wait with an error. Checks every 15 s for up to 7200 s.",
+   "operation": "GetDatabase",
+   "delay": 15,
+   "max_delay": 15,
+   "max_wait_seconds": 7200,
+   "status_schema": "DatabaseStatus",
+   "acceptors": [
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "available"
+     ],
+     "state": "success"
+    },
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "failed",
+      "deleting"
+     ],
+     "state": "failure"
+    },
+    {
+     "matcher": "error_status",
+     "expected": 404,
+     "state": "failure"
+    }
+   ]
+  },
+  "database_stopped": {
+   "description": "Wait until GetDatabase answers status stopped; failed, deleting (or 404) end the wait with an error. Checks every 15 s for up to 3600 s.",
+   "operation": "GetDatabase",
+   "delay": 15,
+   "max_delay": 15,
+   "max_wait_seconds": 3600,
+   "status_schema": "DatabaseStatus",
+   "acceptors": [
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "stopped"
+     ],
+     "state": "success"
+    },
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "failed",
+      "deleting"
+     ],
+     "state": "failure"
+    },
+    {
+     "matcher": "error_status",
+     "expected": 404,
+     "state": "failure"
+    }
+   ]
+  },
+  "operation_completed": {
+   "description": "Wait until GetOperation answers status succeeded; failed, cancelled, requires_action (or 404) end the wait with an error. Checks every 5 s for up to 7200 s.",
+   "operation": "GetOperation",
+   "delay": 5,
+   "max_delay": 5,
+   "max_wait_seconds": 7200,
+   "status_schema": "OperationStatus",
+   "acceptors": [
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "succeeded"
+     ],
+     "state": "success"
+    },
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "failed",
+      "cancelled",
+      "requires_action"
+     ],
+     "state": "failure"
+    },
+    {
+     "matcher": "error_status",
+     "expected": 404,
+     "state": "failure"
+    }
+   ]
+  },
+  "replica_available": {
+   "description": "Wait until GetReplica answers status streaming; broken, deleting (or 404) end the wait with an error. Checks every 15 s for up to 7200 s.",
+   "operation": "GetReplica",
+   "delay": 15,
+   "max_delay": 15,
+   "max_wait_seconds": 7200,
+   "status_schema": "Replica.status",
+   "acceptors": [
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "streaming"
+     ],
+     "state": "success"
+    },
+    {
+     "matcher": "path",
+     "argument": "status",
+     "expected": [
+      "broken",
+      "deleting"
+     ],
+     "state": "failure"
+    },
+    {
+     "matcher": "error_status",
+     "expected": 404,
+     "state": "failure"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,162 @@
+# Corra SDK for Python: release to PyPI.
+#
+# Trigger: push a tag `vX.Y.Z` (must equal corra/_version.py). Or run it by hand
+# (workflow_dispatch) for a dry run that stops after TestPyPI.
+#
+#   build     sdist + wheel once, twine check, build provenance attestation (Sigstore via GitHub)
+#   testpypi  publish to TestPyPI (trusted publishing, environment "testpypi") and install it back
+#   pypi      publish to PyPI (trusted publishing, environment "pypi"; PEP 740 attestations)
+#   release   GitHub Release with the same files and the CHANGELOG section
+#
+# No API tokens: PyPI and TestPyPI trust this workflow file through OpenID Connect. The trusted
+# publishers are registered on pypi.org / test.pypi.org for owner `timefiber`, repository
+# `corra-sdk-python`, workflow `release.yml`, environments `pypi` / `testpypi`. See RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build distributions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write       # build provenance (Sigstore)
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Read the package version
+        id: version
+        run: |
+          version=$(python -c "import re,pathlib; print(re.search(r'__version__ = \"([^\"]+)\"', pathlib.Path('corra/_version.py').read_text()).group(1))")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Package version: $version"
+      - name: Tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match corra/_version.py ($VERSION). Expected v$VERSION."
+            exit 1
+          fi
+      - run: python -m pip install --upgrade pip build twine
+      - name: Generated code in step with the contracts
+        run: |
+          python -m pip install pyyaml
+          python scripts/build_models.py --check
+          python scripts/generate_clients.py --check
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  testpypi:
+    name: Publish to TestPyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/corra/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write       # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true   # a re-run of the same version is not an error on TestPyPI
+
+  testpypi-install:
+    name: Install back from TestPyPI
+    needs: [build, testpypi]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install corra==${{ needs.build.outputs.version }} from TestPyPI (dependencies from PyPI)
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          for _ in 1 2 3 4 5 6; do
+            if python -m pip install --no-cache-dir --index-url https://test.pypi.org/simple/ \
+                 --extra-index-url https://pypi.org/simple/ "corra[crypto]==$VERSION"; then break; fi
+            echo "Not on the TestPyPI index yet; retrying in 20 s"; sleep 20
+          done
+          python -c "import corra, os; assert corra.__version__ == os.environ['VERSION'], corra.__version__"
+          corra --version
+
+  pypi:
+    name: Publish to PyPI
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, testpypi-install]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/corra/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write       # trusted publishing + PEP 740 attestations
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: GitHub Release
+    needs: [build, pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Create the release with the CHANGELOG section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" {on=1; next}
+            on && /^## \[/ {exit}
+            on {print}
+          ' CHANGELOG.md > release-notes.md
+          prerelease=""
+          case "$VERSION" in *a*|*b*|*rc*|*dev*) prerelease="--prerelease";; esac
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Corra SDK for Python $VERSION" --notes-file release-notes.md $prerelease

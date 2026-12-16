@@ -1,0 +1,51 @@
+# Corra SDK for Python: check, test and build (AWS CodeBuild, as every Corra component).
+#
+# Runs in the DevOps-account pipelines like the other Corra repositories. It checks the
+# generated code is in step with the contracts, lints, type-checks, runs the tests on every
+# supported Python (3.9-3.13, interpreters fetched by uv), builds the sdist and wheel and the
+# Sphinx API reference. Output artifacts: dist/ (the packages) and docs/_build/html.
+#
+# The public CI and the PyPI release run in GitHub Actions (.github/workflows/ci.yml and
+# release.yml, PyPI trusted publishing). This buildspec is the same check for an internal
+# CodeBuild mirror; it never publishes. See RELEASING.md.
+version: 0.2
+
+env:
+  variables:
+    UV_PYTHON_PREFERENCE: managed
+    PYTHONS: "3.9 3.10 3.11 3.12 3.13"
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - python -m pip install --quiet "uv>=0.4"
+      - uv venv .venv --python 3.12
+      - uv pip install --python .venv -e ".[dev,docs]" build twine
+
+  pre_build:
+    commands:
+      - .venv/bin/python scripts/build_models.py --check
+      - .venv/bin/python scripts/generate_clients.py --check
+      - .venv/bin/ruff check corra scripts tests
+      - .venv/bin/mypy
+
+  build:
+    commands:
+      - |
+        set -e
+        for v in $PYTHONS; do
+          echo "== Python $v"
+          uv venv ".venv-$v" --python "$v"
+          uv pip install --quiet --python ".venv-$v" -e ".[dev]"
+          ".venv-$v/bin/python" -m pytest -q -n 2 -p no:cacheprovider
+        done
+      - .venv/bin/python -m build
+      - .venv/bin/python -m twine check dist/*
+      - make -C docs html PYTHON=../.venv/bin/python
+
+artifacts:
+  files:
+    - dist/**/*
+    - docs/_build/html/**/*

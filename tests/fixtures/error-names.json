@@ -1,0 +1,956 @@
+{
+ "rule": "Canonical per-code exception names for the three Corra SDKs (sdkregen, 2026-12-16).\n\nRun with the Python SDK's venv: codes are extracted with tf-corra-sdk-python's build_models.collect_errors\nfrom the FINAL contracts; statuses unknown to the contract use corra.exceptions.guess_status.\nRule (all SDKs): stem = PascalCase(code split on non-alphanumerics, each word capitalised, rest lower).\n  Python: stem if it ends with \"Error\" else stem + \"Error\";  Java/.NET: stem + \"Exception\".\n  If the stem (minus a trailing \"Error\") is a category/core class or a Python builtin exception stem, prefix\n  \"Code\" in all languages alike (e.g. CodeConflictError / CodeConflictException, CodeNotImplementedError).\nCategory by HTTP status (same 8 in all SDKs; Python suffix Error, Java/.NET suffix Exception):\n  400/413/415/422 Validation, 401 Authentication, 402 PaymentRequired, 403 AccessDenied, 404/410 ResourceNotFound,\n  409/412/428 Conflict, 429 Throttling, 5xx ServiceUnavailable; none -> base service exception.\n",
+ "services": {
+  "datawarehouse": {
+   "ACCESS_KEY_SCOPE": {
+    "category": "AccessDenied",
+    "java": "AccessKeyScopeException",
+    "net": "AccessKeyScopeException",
+    "python": "AccessKeyScopeError",
+    "status": 403
+   },
+   "CAPABILITY_UNSUPPORTED": {
+    "category": "Conflict",
+    "java": "CapabilityUnsupportedException",
+    "net": "CapabilityUnsupportedException",
+    "python": "CapabilityUnsupportedError",
+    "status": 409
+   },
+   "CHECKSUM_MISMATCH": {
+    "category": "Validation",
+    "java": "ChecksumMismatchException",
+    "net": "ChecksumMismatchException",
+    "python": "ChecksumMismatchError",
+    "status": 422
+   },
+   "DEPENDENCY_UNAVAILABLE": {
+    "category": "ServiceUnavailable",
+    "java": "DependencyUnavailableException",
+    "net": "DependencyUnavailableException",
+    "python": "DependencyUnavailableError",
+    "status": 503
+   },
+   "DOWNSTREAM_UNAVAILABLE": {
+    "category": "ServiceUnavailable",
+    "java": "DownstreamUnavailableException",
+    "net": "DownstreamUnavailableException",
+    "python": "DownstreamUnavailableError",
+    "status": 503
+   },
+   "FEATURE_NOT_ENABLED": {
+    "category": "ResourceNotFound",
+    "java": "FeatureNotEnabledException",
+    "net": "FeatureNotEnabledException",
+    "python": "FeatureNotEnabledError",
+    "status": 404
+   },
+   "FILE_DROPS_NOT_SET_UP": {
+    "category": "Conflict",
+    "java": "FileDropsNotSetUpException",
+    "net": "FileDropsNotSetUpException",
+    "python": "FileDropsNotSetUpError",
+    "status": 409
+   },
+   "FOLDER_NOT_PERMITTED": {
+    "category": "AccessDenied",
+    "java": "FolderNotPermittedException",
+    "net": "FolderNotPermittedException",
+    "python": "FolderNotPermittedError",
+    "status": 403
+   },
+   "IDEMPOTENCY_KEY_REUSED": {
+    "category": "Conflict",
+    "java": "IdempotencyKeyReusedException",
+    "net": "IdempotencyKeyReusedException",
+    "python": "IdempotencyKeyReusedError",
+    "status": 409
+   },
+   "INTERNAL_ERROR": {
+    "category": "ServiceUnavailable",
+    "java": "InternalErrorException",
+    "net": "InternalErrorException",
+    "python": "InternalError",
+    "status": 503
+   },
+   "NOT_FOUND": {
+    "category": "ResourceNotFound",
+    "java": "NotFoundException",
+    "net": "NotFoundException",
+    "python": "NotFoundError",
+    "status": 404
+   },
+   "PAYLOAD_TOO_LARGE": {
+    "category": "Validation",
+    "java": "PayloadTooLargeException",
+    "net": "PayloadTooLargeException",
+    "python": "PayloadTooLargeError",
+    "status": 413
+   },
+   "PERMISSION_DENIED": {
+    "category": "AccessDenied",
+    "java": "PermissionDeniedException",
+    "net": "PermissionDeniedException",
+    "python": "PermissionDeniedError",
+    "status": 403
+   },
+   "RATE_LIMITED": {
+    "category": "Throttling",
+    "java": "RateLimitedException",
+    "net": "RateLimitedException",
+    "python": "RateLimitedError",
+    "status": 429
+   },
+   "RUN_IN_PROGRESS": {
+    "category": "Conflict",
+    "java": "RunInProgressException",
+    "net": "RunInProgressException",
+    "python": "RunInProgressError",
+    "status": 409
+   },
+   "SCHEDULE_PAUSED": {
+    "category": "Conflict",
+    "java": "SchedulePausedException",
+    "net": "SchedulePausedException",
+    "python": "SchedulePausedError",
+    "status": 409
+   },
+   "TOKEN_EXPIRED": {
+    "category": "Authentication",
+    "java": "TokenExpiredException",
+    "net": "TokenExpiredException",
+    "python": "TokenExpiredError",
+    "status": 401
+   },
+   "TOKEN_INVALID": {
+    "category": "Authentication",
+    "java": "TokenInvalidException",
+    "net": "TokenInvalidException",
+    "python": "TokenInvalidError",
+    "status": 401
+   },
+   "UNSUPPORTED_MEDIA_TYPE": {
+    "category": "Validation",
+    "java": "UnsupportedMediaTypeException",
+    "net": "UnsupportedMediaTypeException",
+    "python": "UnsupportedMediaTypeError",
+    "status": 415
+   },
+   "UPLOAD_EXPIRED": {
+    "category": "Conflict",
+    "java": "UploadExpiredException",
+    "net": "UploadExpiredException",
+    "python": "UploadExpiredError",
+    "status": 409
+   },
+   "UPLOAD_INCOMPLETE": {
+    "category": "Conflict",
+    "java": "UploadIncompleteException",
+    "net": "UploadIncompleteException",
+    "python": "UploadIncompleteError",
+    "status": 409
+   },
+   "UPLOAD_NOT_OPEN": {
+    "category": "Conflict",
+    "java": "UploadNotOpenException",
+    "net": "UploadNotOpenException",
+    "python": "UploadNotOpenError",
+    "status": 409
+   },
+   "VALIDATION_FAILED": {
+    "category": "Validation",
+    "java": "ValidationFailedException",
+    "net": "ValidationFailedException",
+    "python": "ValidationFailedError",
+    "status": 422
+   },
+   "WAREHOUSE_NOT_ACTIVE": {
+    "category": "Conflict",
+    "java": "WarehouseNotActiveException",
+    "net": "WarehouseNotActiveException",
+    "python": "WarehouseNotActiveError",
+    "status": 409
+   },
+   "WORKSPACE_NOT_PERMITTED": {
+    "category": "AccessDenied",
+    "java": "WorkspaceNotPermittedException",
+    "net": "WorkspaceNotPermittedException",
+    "python": "WorkspaceNotPermittedError",
+    "status": 403
+   }
+  },
+  "dbaas": {
+   "agent_identity_invalid": {
+    "category": "Authentication",
+    "java": "AgentIdentityInvalidException",
+    "net": "AgentIdentityInvalidException",
+    "python": "AgentIdentityInvalidError",
+    "status": 401
+   },
+   "agent_revoked": {
+    "category": "AccessDenied",
+    "java": "AgentRevokedException",
+    "net": "AgentRevokedException",
+    "python": "AgentRevokedError",
+    "status": 403
+   },
+   "agent_version_unsupported": {
+    "category": "Conflict",
+    "java": "AgentVersionUnsupportedException",
+    "net": "AgentVersionUnsupportedException",
+    "python": "AgentVersionUnsupportedError",
+    "status": 409
+   },
+   "api_key_scope_insufficient": {
+    "category": "AccessDenied",
+    "java": "ApiKeyScopeInsufficientException",
+    "net": "ApiKeyScopeInsufficientException",
+    "python": "ApiKeyScopeInsufficientError",
+    "status": 403
+   },
+   "approval_expired": {
+    "category": "Conflict",
+    "java": "ApprovalExpiredException",
+    "net": "ApprovalExpiredException",
+    "python": "ApprovalExpiredError",
+    "status": 409
+   },
+   "approval_not_pending": {
+    "category": "Conflict",
+    "java": "ApprovalNotPendingException",
+    "net": "ApprovalNotPendingException",
+    "python": "ApprovalNotPendingError",
+    "status": 409
+   },
+   "approver_not_eligible": {
+    "category": "AccessDenied",
+    "java": "ApproverNotEligibleException",
+    "net": "ApproverNotEligibleException",
+    "python": "ApproverNotEligibleError",
+    "status": 403
+   },
+   "billing_account_required": {
+    "category": "Validation",
+    "java": "BillingAccountRequiredException",
+    "net": "BillingAccountRequiredException",
+    "python": "BillingAccountRequiredError",
+    "status": 422
+   },
+   "bucket_not_empty": {
+    "category": "Conflict",
+    "java": "BucketNotEmptyException",
+    "net": "BucketNotEmptyException",
+    "python": "BucketNotEmptyError",
+    "status": 409
+   },
+   "capability_unavailable": {
+    "category": "Validation",
+    "java": "CapabilityUnavailableException",
+    "net": "CapabilityUnavailableException",
+    "python": "CapabilityUnavailableError",
+    "status": 422
+   },
+   "catalogue_item_unavailable": {
+    "category": "Validation",
+    "java": "CatalogueItemUnavailableException",
+    "net": "CatalogueItemUnavailableException",
+    "python": "CatalogueItemUnavailableError",
+    "status": 422
+   },
+   "cidr_invalid": {
+    "category": "Validation",
+    "java": "CidrInvalidException",
+    "net": "CidrInvalidException",
+    "python": "CidrInvalidError",
+    "status": 422
+   },
+   "cidr_overlap": {
+    "category": "Conflict",
+    "java": "CidrOverlapException",
+    "net": "CidrOverlapException",
+    "python": "CidrOverlapError",
+    "status": 409
+   },
+   "cloud_account_already_registered": {
+    "category": "Conflict",
+    "java": "CloudAccountAlreadyRegisteredException",
+    "net": "CloudAccountAlreadyRegisteredException",
+    "python": "CloudAccountAlreadyRegisteredError",
+    "status": 409
+   },
+   "cloud_account_in_use": {
+    "category": "Conflict",
+    "java": "CloudAccountInUseException",
+    "net": "CloudAccountInUseException",
+    "python": "CloudAccountInUseError",
+    "status": 409
+   },
+   "cloud_account_limit_reached": {
+    "category": "Validation",
+    "java": "CloudAccountLimitReachedException",
+    "net": "CloudAccountLimitReachedException",
+    "python": "CloudAccountLimitReachedError",
+    "status": 422
+   },
+   "cloud_account_not_connected": {
+    "category": "Conflict",
+    "java": "CloudAccountNotConnectedException",
+    "net": "CloudAccountNotConnectedException",
+    "python": "CloudAccountNotConnectedError",
+    "status": 409
+   },
+   "cloud_account_permissions_outdated": {
+    "category": "Conflict",
+    "java": "CloudAccountPermissionsOutdatedException",
+    "net": "CloudAccountPermissionsOutdatedException",
+    "python": "CloudAccountPermissionsOutdatedError",
+    "status": 409
+   },
+   "cloud_account_unavailable": {
+    "category": "Conflict",
+    "java": "CloudAccountUnavailableException",
+    "net": "CloudAccountUnavailableException",
+    "python": "CloudAccountUnavailableError",
+    "status": 409
+   },
+   "cloud_capacity_unavailable": {
+    "category": "ServiceUnavailable",
+    "java": "CloudCapacityUnavailableException",
+    "net": "CloudCapacityUnavailableException",
+    "python": "CloudCapacityUnavailableError",
+    "status": 503
+   },
+   "conflict": {
+    "category": "Conflict",
+    "java": "CodeConflictException",
+    "net": "CodeConflictException",
+    "python": "CodeConflictError",
+    "status": 409
+   },
+   "currency_managed_in_corra": {
+    "category": "Conflict",
+    "java": "CurrencyManagedInCorraException",
+    "net": "CurrencyManagedInCorraException",
+    "python": "CurrencyManagedInCorraError",
+    "status": 409
+   },
+   "currency_not_supported": {
+    "category": "Validation",
+    "java": "CurrencyNotSupportedException",
+    "net": "CurrencyNotSupportedException",
+    "python": "CurrencyNotSupportedError",
+    "status": 422
+   },
+   "deletion_protection_enabled": {
+    "category": "Conflict",
+    "java": "DeletionProtectionEnabledException",
+    "net": "DeletionProtectionEnabledException",
+    "python": "DeletionProtectionEnabledError",
+    "status": 409
+   },
+   "dependency_unavailable": {
+    "category": "ServiceUnavailable",
+    "java": "DependencyUnavailableException",
+    "net": "DependencyUnavailableException",
+    "python": "DependencyUnavailableError",
+    "status": 503
+   },
+   "domain_not_verified": {
+    "category": "Validation",
+    "java": "DomainNotVerifiedException",
+    "net": "DomainNotVerifiedException",
+    "python": "DomainNotVerifiedError",
+    "status": 422
+   },
+   "email_mismatch": {
+    "category": "Validation",
+    "java": "EmailMismatchException",
+    "net": "EmailMismatchException",
+    "python": "EmailMismatchError",
+    "status": 422
+   },
+   "engine_version_unavailable": {
+    "category": "Validation",
+    "java": "EngineVersionUnavailableException",
+    "net": "EngineVersionUnavailableException",
+    "python": "EngineVersionUnavailableError",
+    "status": 422
+   },
+   "entitlement_required": {
+    "category": "Validation",
+    "java": "EntitlementRequiredException",
+    "net": "EntitlementRequiredException",
+    "python": "EntitlementRequiredError",
+    "status": 422
+   },
+   "export_expired": {
+    "category": "ResourceNotFound",
+    "java": "ExportExpiredException",
+    "net": "ExportExpiredException",
+    "python": "ExportExpiredError",
+    "status": 410
+   },
+   "idempotency_key_reused": {
+    "category": "Validation",
+    "java": "IdempotencyKeyReusedException",
+    "net": "IdempotencyKeyReusedException",
+    "python": "IdempotencyKeyReusedError",
+    "status": 422
+   },
+   "idempotency_request_in_progress": {
+    "category": "Conflict",
+    "java": "IdempotencyRequestInProgressException",
+    "net": "IdempotencyRequestInProgressException",
+    "python": "IdempotencyRequestInProgressError",
+    "status": 409
+   },
+   "instance_type_unavailable": {
+    "category": "Validation",
+    "java": "InstanceTypeUnavailableException",
+    "net": "InstanceTypeUnavailableException",
+    "python": "InstanceTypeUnavailableError",
+    "status": 422
+   },
+   "internal_error": {
+    "category": "ServiceUnavailable",
+    "java": "InternalErrorException",
+    "net": "InternalErrorException",
+    "python": "InternalError",
+    "status": 500
+   },
+   "invalid_cursor": {
+    "category": "Validation",
+    "java": "InvalidCursorException",
+    "net": "InvalidCursorException",
+    "python": "InvalidCursorError",
+    "status": 400
+   },
+   "invalid_state_transition": {
+    "category": "Validation",
+    "java": "InvalidStateTransitionException",
+    "net": "InvalidStateTransitionException",
+    "python": "InvalidStateTransitionError",
+    "status": 422
+   },
+   "invalid_token": {
+    "category": "Authentication",
+    "java": "InvalidTokenException",
+    "net": "InvalidTokenException",
+    "python": "InvalidTokenError",
+    "status": 401
+   },
+   "invitation_already_used": {
+    "category": "Conflict",
+    "java": "InvitationAlreadyUsedException",
+    "net": "InvitationAlreadyUsedException",
+    "python": "InvitationAlreadyUsedError",
+    "status": 409
+   },
+   "invitation_expired": {
+    "category": "ResourceNotFound",
+    "java": "InvitationExpiredException",
+    "net": "InvitationExpiredException",
+    "python": "InvitationExpiredError",
+    "status": 410
+   },
+   "justification_required": {
+    "category": "Validation",
+    "java": "JustificationRequiredException",
+    "net": "JustificationRequiredException",
+    "python": "JustificationRequiredError",
+    "status": 422
+   },
+   "last_owner": {
+    "category": "Conflict",
+    "java": "LastOwnerException",
+    "net": "LastOwnerException",
+    "python": "LastOwnerError",
+    "status": 409
+   },
+   "maintenance_mode": {
+    "category": "ServiceUnavailable",
+    "java": "MaintenanceModeException",
+    "net": "MaintenanceModeException",
+    "python": "MaintenanceModeError",
+    "status": 503
+   },
+   "malformed_request": {
+    "category": "Validation",
+    "java": "MalformedRequestException",
+    "net": "MalformedRequestException",
+    "python": "MalformedRequestError",
+    "status": 400
+   },
+   "managed_in_corra": {
+    "category": "Conflict",
+    "java": "ManagedInCorraException",
+    "net": "ManagedInCorraException",
+    "python": "ManagedInCorraError",
+    "status": 409
+   },
+   "method_not_allowed": {
+    "category": null,
+    "java": "MethodNotAllowedException",
+    "net": "MethodNotAllowedException",
+    "python": "MethodNotAllowedError",
+    "status": 405
+   },
+   "name_taken": {
+    "category": "Conflict",
+    "java": "NameTakenException",
+    "net": "NameTakenException",
+    "python": "NameTakenError",
+    "status": 409
+   },
+   "no_compliant_capacity": {
+    "category": "Validation",
+    "java": "NoCompliantCapacityException",
+    "net": "NoCompliantCapacityException",
+    "python": "NoCompliantCapacityError",
+    "status": 422
+   },
+   "not_a_member": {
+    "category": "AccessDenied",
+    "java": "NotAMemberException",
+    "net": "NotAMemberException",
+    "python": "NotAMemberError",
+    "status": 403
+   },
+   "not_found": {
+    "category": "ResourceNotFound",
+    "java": "NotFoundException",
+    "net": "NotFoundException",
+    "python": "NotFoundError",
+    "status": 404
+   },
+   "not_implemented": {
+    "category": "ServiceUnavailable",
+    "java": "CodeNotImplementedException",
+    "net": "CodeNotImplementedException",
+    "python": "CodeNotImplementedError",
+    "status": 501
+   },
+   "operation_in_progress": {
+    "category": "Conflict",
+    "java": "OperationInProgressException",
+    "net": "OperationInProgressException",
+    "python": "OperationInProgressError",
+    "status": 409
+   },
+   "operation_not_cancellable": {
+    "category": "Conflict",
+    "java": "OperationNotCancellableException",
+    "net": "OperationNotCancellableException",
+    "python": "OperationNotCancellableError",
+    "status": 409
+   },
+   "operation_not_retryable": {
+    "category": "Conflict",
+    "java": "OperationNotRetryableException",
+    "net": "OperationNotRetryableException",
+    "python": "OperationNotRetryableError",
+    "status": 409
+   },
+   "organisation_context_required": {
+    "category": "Validation",
+    "java": "OrganisationContextRequiredException",
+    "net": "OrganisationContextRequiredException",
+    "python": "OrganisationContextRequiredError",
+    "status": 400
+   },
+   "organisation_mismatch": {
+    "category": "AccessDenied",
+    "java": "OrganisationMismatchException",
+    "net": "OrganisationMismatchException",
+    "python": "OrganisationMismatchError",
+    "status": 403
+   },
+   "organisation_suspended": {
+    "category": "AccessDenied",
+    "java": "OrganisationSuspendedException",
+    "net": "OrganisationSuspendedException",
+    "python": "OrganisationSuspendedError",
+    "status": 403
+   },
+   "payload_too_large": {
+    "category": "Validation",
+    "java": "PayloadTooLargeException",
+    "net": "PayloadTooLargeException",
+    "python": "PayloadTooLargeError",
+    "status": 413
+   },
+   "permission_denied": {
+    "category": "AccessDenied",
+    "java": "PermissionDeniedException",
+    "net": "PermissionDeniedException",
+    "python": "PermissionDeniedError",
+    "status": 403
+   },
+   "plan_not_purchasable": {
+    "category": "Validation",
+    "java": "PlanNotPurchasableException",
+    "net": "PlanNotPurchasableException",
+    "python": "PlanNotPurchasableError",
+    "status": 422
+   },
+   "policy_violation": {
+    "category": "Validation",
+    "java": "PolicyViolationException",
+    "net": "PolicyViolationException",
+    "python": "PolicyViolationError",
+    "status": 422
+   },
+   "precondition_failed": {
+    "category": "Conflict",
+    "java": "PreconditionFailedException",
+    "net": "PreconditionFailedException",
+    "python": "PreconditionFailedError",
+    "status": 412
+   },
+   "precondition_required": {
+    "category": "Conflict",
+    "java": "PreconditionRequiredException",
+    "net": "PreconditionRequiredException",
+    "python": "PreconditionRequiredError",
+    "status": 428
+   },
+   "pricing_unavailable": {
+    "category": "Validation",
+    "java": "PricingUnavailableException",
+    "net": "PricingUnavailableException",
+    "python": "PricingUnavailableError",
+    "status": 422
+   },
+   "public_endpoint_not_allowed": {
+    "category": "Validation",
+    "java": "PublicEndpointNotAllowedException",
+    "net": "PublicEndpointNotAllowedException",
+    "python": "PublicEndpointNotAllowedError",
+    "status": 422
+   },
+   "query_rejected": {
+    "category": "Validation",
+    "java": "QueryRejectedException",
+    "net": "QueryRejectedException",
+    "python": "QueryRejectedError",
+    "status": 422
+   },
+   "query_timeout": {
+    "category": "Validation",
+    "java": "QueryTimeoutException",
+    "net": "QueryTimeoutException",
+    "python": "QueryTimeoutError",
+    "status": 422
+   },
+   "quota_exceeded": {
+    "category": "Validation",
+    "java": "QuotaExceededException",
+    "net": "QuotaExceededException",
+    "python": "QuotaExceededError",
+    "status": 422
+   },
+   "rate_limited": {
+    "category": "Throttling",
+    "java": "RateLimitedException",
+    "net": "RateLimitedException",
+    "python": "RateLimitedError",
+    "status": 429
+   },
+   "realm_mismatch": {
+    "category": "AccessDenied",
+    "java": "RealmMismatchException",
+    "net": "RealmMismatchException",
+    "python": "RealmMismatchError",
+    "status": 403
+   },
+   "recovery_point_unavailable": {
+    "category": "Validation",
+    "java": "RecoveryPointUnavailableException",
+    "net": "RecoveryPointUnavailableException",
+    "python": "RecoveryPointUnavailableError",
+    "status": 422
+   },
+   "registration_challenge_invalid": {
+    "category": "Validation",
+    "java": "RegistrationChallengeInvalidException",
+    "net": "RegistrationChallengeInvalidException",
+    "python": "RegistrationChallengeInvalidError",
+    "status": 422
+   },
+   "release_not_published": {
+    "category": "Conflict",
+    "java": "ReleaseNotPublishedException",
+    "net": "ReleaseNotPublishedException",
+    "python": "ReleaseNotPublishedError",
+    "status": 409
+   },
+   "residency_violation": {
+    "category": "Validation",
+    "java": "ResidencyViolationException",
+    "net": "ResidencyViolationException",
+    "python": "ResidencyViolationError",
+    "status": 422
+   },
+   "resource_in_use": {
+    "category": "Conflict",
+    "java": "ResourceInUseException",
+    "net": "ResourceInUseException",
+    "python": "ResourceInUseError",
+    "status": 409
+   },
+   "result_too_large": {
+    "category": "Validation",
+    "java": "ResultTooLargeException",
+    "net": "ResultTooLargeException",
+    "python": "ResultTooLargeError",
+    "status": 422
+   },
+   "retention_locked": {
+    "category": "Conflict",
+    "java": "RetentionLockedException",
+    "net": "RetentionLockedException",
+    "python": "RetentionLockedError",
+    "status": 409
+   },
+   "secret_already_retrieved": {
+    "category": "ResourceNotFound",
+    "java": "SecretAlreadyRetrievedException",
+    "net": "SecretAlreadyRetrievedException",
+    "python": "SecretAlreadyRetrievedError",
+    "status": 410
+   },
+   "self_approval_forbidden": {
+    "category": "AccessDenied",
+    "java": "SelfApprovalForbiddenException",
+    "net": "SelfApprovalForbiddenException",
+    "python": "SelfApprovalForbiddenError",
+    "status": 403
+   },
+   "sso_not_configured": {
+    "category": "Validation",
+    "java": "SsoNotConfiguredException",
+    "net": "SsoNotConfiguredException",
+    "python": "SsoNotConfiguredError",
+    "status": 422
+   },
+   "state_conflict": {
+    "category": "Conflict",
+    "java": "StateConflictException",
+    "net": "StateConflictException",
+    "python": "StateConflictError",
+    "status": 409
+   },
+   "step_up_required": {
+    "category": "Authentication",
+    "java": "StepUpRequiredException",
+    "net": "StepUpRequiredException",
+    "python": "StepUpRequiredError",
+    "status": 401
+   },
+   "token_expired": {
+    "category": "Authentication",
+    "java": "TokenExpiredException",
+    "net": "TokenExpiredException",
+    "python": "TokenExpiredError",
+    "status": 401
+   },
+   "token_revoked": {
+    "category": "Authentication",
+    "java": "TokenRevokedException",
+    "net": "TokenRevokedException",
+    "python": "TokenRevokedError",
+    "status": 401
+   },
+   "unauthenticated": {
+    "category": "Authentication",
+    "java": "UnauthenticatedException",
+    "net": "UnauthenticatedException",
+    "python": "UnauthenticatedError",
+    "status": 401
+   },
+   "unknown_field": {
+    "category": "Validation",
+    "java": "UnknownFieldException",
+    "net": "UnknownFieldException",
+    "python": "UnknownFieldError",
+    "status": 400
+   },
+   "unsafe_operation": {
+    "category": "Validation",
+    "java": "UnsafeOperationException",
+    "net": "UnsafeOperationException",
+    "python": "UnsafeOperationError",
+    "status": 422
+   },
+   "unsupported_media_type": {
+    "category": "Validation",
+    "java": "UnsupportedMediaTypeException",
+    "net": "UnsupportedMediaTypeException",
+    "python": "UnsupportedMediaTypeError",
+    "status": 415
+   },
+   "validation_failed": {
+    "category": "Validation",
+    "java": "ValidationFailedException",
+    "net": "ValidationFailedException",
+    "python": "ValidationFailedError",
+    "status": 400
+   }
+  },
+  "intelligence": {
+   "CREDITS_EXHAUSTED": {
+    "category": "PaymentRequired",
+    "java": "CreditsExhaustedException",
+    "net": "CreditsExhaustedException",
+    "python": "CreditsExhaustedError",
+    "status": 402
+   },
+   "DASHBOARD_NOT_FOUND": {
+    "category": "ResourceNotFound",
+    "java": "DashboardNotFoundException",
+    "net": "DashboardNotFoundException",
+    "python": "DashboardNotFoundError",
+    "status": 404
+   },
+   "DATA_SOURCE_NOT_FOUND": {
+    "category": "ResourceNotFound",
+    "java": "DataSourceNotFoundException",
+    "net": "DataSourceNotFoundException",
+    "python": "DataSourceNotFoundError",
+    "status": 404
+   },
+   "ENTITLEMENT_REQUIRED": {
+    "category": "AccessDenied",
+    "java": "EntitlementRequiredException",
+    "net": "EntitlementRequiredException",
+    "python": "EntitlementRequiredError",
+    "status": 403
+   },
+   "IDEMPOTENCY_KEY_IN_USE": {
+    "category": "Conflict",
+    "java": "IdempotencyKeyInUseException",
+    "net": "IdempotencyKeyInUseException",
+    "python": "IdempotencyKeyInUseError",
+    "status": 409
+   },
+   "IDEMPOTENCY_KEY_REUSED": {
+    "category": "Conflict",
+    "java": "IdempotencyKeyReusedException",
+    "net": "IdempotencyKeyReusedException",
+    "python": "IdempotencyKeyReusedError",
+    "status": 409
+   },
+   "INTERNAL_SERVER_ERROR": {
+    "category": "ServiceUnavailable",
+    "java": "InternalServerErrorException",
+    "net": "InternalServerErrorException",
+    "python": "InternalServerError",
+    "status": 503
+   },
+   "NO_PUBLISHED_MODEL": {
+    "category": "Conflict",
+    "java": "NoPublishedModelException",
+    "net": "NoPublishedModelException",
+    "python": "NoPublishedModelError",
+    "status": 409
+   },
+   "PERMISSION_DENIED": {
+    "category": "AccessDenied",
+    "java": "PermissionDeniedException",
+    "net": "PermissionDeniedException",
+    "python": "PermissionDeniedError",
+    "status": 403
+   },
+   "PERMISSION_WITHHELD": {
+    "category": "AccessDenied",
+    "java": "PermissionWithheldException",
+    "net": "PermissionWithheldException",
+    "python": "PermissionWithheldError",
+    "status": 403
+   },
+   "PLATFORM_UNAVAILABLE": {
+    "category": "ServiceUnavailable",
+    "java": "PlatformUnavailableException",
+    "net": "PlatformUnavailableException",
+    "python": "PlatformUnavailableError",
+    "status": 503
+   },
+   "QUOTA_EXCEEDED": {
+    "category": "Conflict",
+    "java": "QuotaExceededException",
+    "net": "QuotaExceededException",
+    "python": "QuotaExceededError",
+    "status": 409
+   },
+   "RATE_LIMITED": {
+    "category": "Throttling",
+    "java": "RateLimitedException",
+    "net": "RateLimitedException",
+    "python": "RateLimitedError",
+    "status": 429
+   },
+   "REQUEST_VALIDATION_FAILED": {
+    "category": "Validation",
+    "java": "RequestValidationFailedException",
+    "net": "RequestValidationFailedException",
+    "python": "RequestValidationFailedError",
+    "status": 422
+   },
+   "SEGMENT_PREVIEW_BUSY": {
+    "category": "Throttling",
+    "java": "SegmentPreviewBusyException",
+    "net": "SegmentPreviewBusyException",
+    "python": "SegmentPreviewBusyError",
+    "status": 429
+   },
+   "SERVICE_BUSY": {
+    "category": "ServiceUnavailable",
+    "java": "ServiceBusyException",
+    "net": "ServiceBusyException",
+    "python": "ServiceBusyError",
+    "status": 503
+   },
+   "SQL_VALIDATION_FAILED": {
+    "category": "Validation",
+    "java": "SqlValidationFailedException",
+    "net": "SqlValidationFailedException",
+    "python": "SqlValidationFailedError",
+    "status": 400
+   },
+   "SUBSCRIPTION_RESTRICTED": {
+    "category": "AccessDenied",
+    "java": "SubscriptionRestrictedException",
+    "net": "SubscriptionRestrictedException",
+    "python": "SubscriptionRestrictedError",
+    "status": 403
+   },
+   "TOKEN_EXPIRED": {
+    "category": "Authentication",
+    "java": "TokenExpiredException",
+    "net": "TokenExpiredException",
+    "python": "TokenExpiredError",
+    "status": 401
+   },
+   "TOKEN_INVALID": {
+    "category": "Authentication",
+    "java": "TokenInvalidException",
+    "net": "TokenInvalidException",
+    "python": "TokenInvalidError",
+    "status": 401
+   },
+   "USAGE_THROTTLED": {
+    "category": "Throttling",
+    "java": "UsageThrottledException",
+    "net": "UsageThrottledException",
+    "python": "UsageThrottledError",
+    "status": 429
+   },
+   "VALIDATION_ERROR": {
+    "category": "Validation",
+    "java": "CodeValidationErrorException",
+    "net": "CodeValidationErrorException",
+    "python": "CodeValidationError",
+    "status": 400
+   }
+  }
+ }
+}
