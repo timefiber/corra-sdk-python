@@ -213,7 +213,7 @@ Corra runs two Model Context Protocol (MCP) servers. `pip install "corra[mcp]"` 
 built on the official MCP Python SDK (`mcp` 2.x); nothing changes for programs that do not import it.
 
 **Corra Warehouse MCP**: your own services (workloads) read governed aggregates of your Corra Data
-Warehouse's published metrics. Register the workload in the Tenant App (Warehouse MCP > Connect a
+Warehouse's published metrics. Register the workload in Corra Data Warehouse (Warehouse MCP > Connect a
 workload) with its **public** key; the Identity panel gives you its Audience (the MCP endpoint
 URL) and Client ID. The private key stays with the workload.
 
@@ -274,7 +274,7 @@ code: `budget_reached` is a `ThrottlingError` (`err.details["budget_resets_at"]`
 
 **Corra Capabilities MCP**: an assistant (an MCP host: a desktop or web assistant, or your own)
 uses Corra *as a person*, in one workspace, with that person's consent: OAuth 2.1 authorization code
-with PKCE, the person reviewing the request in the Tenant App and signing in to Corra. A program
+with PKCE, the person reviewing the request in Corra Data Warehouse and signing in to Corra. A program
 cannot consent for a person, so there is no headless sign-in in the SDK. Add the server URL to the
 assistant, or give your host's MCP OAuth client what it needs:
 

@@ -1,7 +1,7 @@
 """Settings for Corra's MCP servers, from code, the environment and the active profile.
 
 The Warehouse MCP values come from the workload's **Identity** panel in the Corra Data Warehouse
-Tenant App (Warehouse MCP > Connect a workload): the Audience (MCP endpoint URL) and the Client ID.
+Corra Data Warehouse (Warehouse MCP > Connect a workload): the Audience (MCP endpoint URL) and the Client ID.
 The private key stays with the workload; only its path is configured.
 
 ==================================  ======================================  ===================================
@@ -124,7 +124,7 @@ def resolve_warehouse_settings(*, session: Any = None, profile: Optional[str] = 
             variable = WAREHOUSE_SETTINGS[name][0]
             raise InvalidConfigError(error_msg=f"No Warehouse MCP {name.replace('_', ' ')}: pass {name}=..., set "
                                                f"{variable}, or add {WAREHOUSE_SETTINGS[name][1]} to ~/.corra/config "
-                                               "(the workload's Identity panel in the Tenant App shows it).")
+                                               "(the workload's Identity panel in Corra Data Warehouse shows it).")
     if not values["private_key_file"] and not values["client_cert_file"]:
         raise InvalidConfigError(error_msg="No Warehouse MCP credential: set CORRA_MCP_WAREHOUSE_PRIVATE_KEY_FILE "
                                            "(the private key whose public JWK the workload registered), or "
@@ -146,6 +146,6 @@ def resolve_capabilities_url(url: Optional[str] = None, *, session: Any = None, 
     value = environ.get(CAPABILITIES_URL[0]) or _profile(session, profile, environ).get(CAPABILITIES_URL[1])
     if not value:
         raise InvalidConfigError(error_msg="No Capabilities MCP server URL: pass it, set CORRA_MCP_CAPABILITIES_URL, "
-                                           "or add mcp_capabilities_url to ~/.corra/config (the Tenant App's "
+                                           "or add mcp_capabilities_url to ~/.corra/config (Corra Data Warehouse's "
                                            "Capabilities MCP page lists the Server URLs).")
     return str(value)

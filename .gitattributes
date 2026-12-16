@@ -1,0 +1,8 @@
+# Contracts and generated sources are checked by SHA-256 and byte comparison: keep LF on every OS.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.snk binary
+*.sln text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf

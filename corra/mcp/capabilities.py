@@ -2,7 +2,7 @@
 
 The Capabilities MCP lets an approved assistant (an MCP host) use Corra **as a person**, inside one
 Corra workspace, with that person's consent: OAuth 2.1 authorization code with PKCE, the person
-reviewing the request in the Tenant App and signing in to Corra on Corra's own pages. There is
+reviewing the request in Corra Data Warehouse and signing in to Corra on Corra's own pages. There is
 no headless sign-in: a program cannot consent for a person, so the SDK has no token helper here.
 A host uses its MCP SDK's own OAuth client (for example ``mcp.client.auth.OAuthClientProvider``)
 with the documents below; the integrator reference of the Capabilities MCP describes the flow,
@@ -33,7 +33,7 @@ def capabilities_server_url(origin: Optional[str] = None, workspace_id: Optional
 
     ``origin`` defaults to ``CORRA_MCP_CAPABILITIES_URL`` (or ``mcp_capabilities_url``); any path on
     it is replaced. A workspace URL fixes the workspace: the consent page shows it and Corra's
-    sign-in refuses any other. The Tenant App's Capabilities MCP page lists each workspace's URL.
+    sign-in refuses any other. Corra Data Warehouse's Capabilities MCP page lists each workspace's URL.
     """
     base = canonical_url(resolve_capabilities_url(origin))
     origin_only = re.sub(r"^(https?://[^/]+).*$", r"\1", base)
