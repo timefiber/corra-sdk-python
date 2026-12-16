@@ -9,10 +9,13 @@ large file uploads for you.
 - API reference: <https://docs.corra.timefiber.co/sdk-for-python/latest/api-reference/>
 - Python 3.10 to 3.14. One dependency: [httpx](https://www.python-httpx.org/). Sealed password
   delivery (Corra DBaaS) also needs [cryptography](https://cryptography.io/): the `crypto` extra.
+  The MCP add-on (`corra.mcp`) needs the official [MCP Python SDK](https://pypi.org/project/mcp/):
+  the `mcp` extra.
 
 ```bash
 python3 -m pip install --upgrade corra
 python3 -m pip install --upgrade "corra[crypto]"   # with sealed password delivery
+python3 -m pip install --upgrade "corra[mcp]"      # with Corra's MCP servers for AI agents
 ```
 
 ## Get started
@@ -204,6 +207,87 @@ each with its SHA-256, retries a failed part on its own, completes the upload an
 checksum. `callback=` receives bytes sent (for progress bars). On failure it aborts the upload, or
 with `resume=True` keeps it open and the next call sends only the missing parts.
 
+## Use Corra from an AI agent (MCP)
+
+Corra runs two Model Context Protocol (MCP) servers. `pip install "corra[mcp]"` adds `corra.mcp`,
+built on the official MCP Python SDK (`mcp` 2.x); nothing changes for programs that do not import it.
+
+**Corra Warehouse MCP**: your own services (workloads) read governed aggregates of your Corra Data
+Warehouse's published metrics. Register the workload in the Tenant App (Warehouse MCP > Connect a
+workload) with its **public** key; the Identity panel gives you its Audience (the MCP endpoint
+URL) and Client ID. The private key stays with the workload.
+
+```python
+import asyncio
+from corra.mcp import warehouse_client
+
+async def main():
+    async with warehouse_client() as warehouse:          # settings from CORRA_MCP_WAREHOUSE_* or the profile
+        print((await warehouse.list_datasets())["total"])
+        result = await warehouse.query_metric(metric_id="loan_disbursements", grain="month",
+                                              time_range={"start": "2026-01-01", "end": "2026-10-31"})
+        print(result["columns"], result["rows"], result["evidence"]["call_id"])
+
+asyncio.run(main())
+```
+
+`warehouse_client()` discovers the endpoint's authorization server (RFC 9728 protected-resource
+metadata, then RFC 8414), signs a `private_key_jwt` client assertion (Ed25519 `EdDSA`, P-256
+`ES256` or RSA `RS256`/`PS256`; `iss` = `sub` = the Client ID, `aud` = the issuer, two minutes, a
+fresh `jti`), asks the discovered token endpoint for a token for exactly this endpoint
+(`resource`), caches it and renews it a minute before it expires (single-flight); when the
+endpoint answers `401` it signs in again and repeats the call once. Token and discovery problems
+raise before the MCP session opens. Each tool is a typed method generated from the server's
+catalogue (`list_datasets`, `find_metrics`, `get_metric_definition`, `query_metric`,
+`get_query_job`, `cancel_query_job`, `run_validated_sql`); `query_metric` waits for a long query's
+job unless `wait=False`. `read_resource()` and `get_prompt()` read the resources and prompts;
+`corra.mcp.Tool`, `Resource`, `ResourceTemplate` and `Prompt` hold their names; `warehouse.session`
+is the SDK's `mcp.Client` (for an agent framework that takes an MCP session). For your own MCP
+client, `corra.mcp.WarehouseAuth` is the `httpx2.Auth` that does the sign-in:
+`httpx2.AsyncClient(auth=WarehouseAuth.from_settings(resolve_warehouse_settings()))`.
+
+| Setting | Code (`warehouse_client(...)`) | Environment | Config file | Default |
+|---|---|---|---|---|
+| MCP endpoint (Audience) | `url` | `CORRA_MCP_WAREHOUSE_URL` | `mcp_warehouse_url` | required |
+| Client ID (`wid_...`) | `client_id` | `CORRA_MCP_WAREHOUSE_CLIENT_ID` | `mcp_warehouse_client_id` | required |
+| Private key file (PEM) | `private_key_file` | `CORRA_MCP_WAREHOUSE_PRIVATE_KEY_FILE` | `mcp_warehouse_private_key_file` | required, unless mTLS |
+| Signing algorithm | `signing_algorithm` | `CORRA_MCP_WAREHOUSE_SIGNING_ALGORITHM` | `mcp_warehouse_signing_algorithm` | from the key: `EdDSA`, `ES256`, `RS256` |
+| Scope | `scope` | `CORRA_MCP_WAREHOUSE_SCOPE` | `mcp_warehouse_scope` | every scope the workload holds |
+| Client certificate (mTLS, where offered) | `client_cert_file` | `CORRA_MCP_WAREHOUSE_CLIENT_CERT_FILE` | `mcp_warehouse_client_cert_file` | none |
+| Its private key | `client_cert_key_file` | `CORRA_MCP_WAREHOUSE_CLIENT_CERT_KEY_FILE` | `mcp_warehouse_client_cert_key_file` | none |
+| Capabilities MCP server URL | `capabilities_server_url(origin)` | `CORRA_MCP_CAPABILITIES_URL` | `mcp_capabilities_url` | none |
+
+The profile is the one `CORRA_PROFILE` names (or `profile=`, or `session=corra.Session(...)`);
+`CORRA_CA_BUNDLE`, `CORRA_CONNECT_TIMEOUT` and `CORRA_READ_TIMEOUT` apply as everywhere. The same
+names are used by the Corra SDKs for Java and .NET.
+
+Errors are the SDK's own families. The token endpoint's `invalid_client` is
+`InvalidClientError` (an `AuthenticationError`: wrong or expired key, revoked workload),
+`unauthorized_client` is `corra.mcp.exceptions.UnauthorizedClientError` (an `AccessDeniedError`:
+the workload has not passed its bounded test), `temporarily_unavailable` a
+`ServiceUnavailableError` with `retry_after`. A tool the Warehouse MCP refuses raises a class per
+code: `budget_reached` is a `ThrottlingError` (`err.details["budget_resets_at"]`),
+`metric_out_of_scope`, `dimension_restricted` and the other deny reasons are `AccessDeniedError`s
+(`err.details` has `deny_event_id`, `policy`, `missing_scope`), `DOWNSTREAM_UNAVAILABLE` and
+`PRINCIPAL_NOT_READY` are `ServiceUnavailableError`s, `VALIDATION_FAILED` and `SQL_REJECTED`
+`ValidationError`s. Discovery problems are `corra.mcp.McpDiscoveryError`.
+
+**Corra Capabilities MCP**: an assistant (an MCP host: a desktop or web assistant, or your own)
+uses Corra *as a person*, in one workspace, with that person's consent: OAuth 2.1 authorization code
+with PKCE, the person reviewing the request in the Tenant App and signing in to Corra. A program
+cannot consent for a person, so there is no headless sign-in in the SDK. Add the server URL to the
+assistant, or give your host's MCP OAuth client what it needs:
+
+```python
+from corra.mcp import capabilities_server_url, discover_capabilities
+
+url = capabilities_server_url("https://capabilities-mcp.example.com", workspace_id="ws_01")  # .../mcp/w/ws_01
+server = discover_capabilities(url).authorization_server
+print(server.authorization_endpoint, server.token_endpoint, server.registration_endpoint)
+```
+
+The Capabilities MCP's integrator reference describes client identity, consent, tools and errors.
+
 ## The `corra` command
 
 ```bash
@@ -228,6 +312,7 @@ Secrets and tokens are never logged.
 uv venv && uv pip install -e ".[dev,docs]"    # dev includes cryptography (sealed delivery tests)
 python scripts/build_models.py        # models-src/*.yaml -> corra/data/**  (service models)
 python scripts/generate_clients.py    # corra/data/** -> corra/services/** (typed clients)
+python scripts/generate_mcp_constants.py   # the Warehouse MCP catalogue -> corra/mcp/warehouse_contract.py
 pytest -n 2                           # unit, contract and integration tests
 make -C docs html PYTHON=../.venv/bin/python   # Sphinx API reference -> docs/_build/html
 ```

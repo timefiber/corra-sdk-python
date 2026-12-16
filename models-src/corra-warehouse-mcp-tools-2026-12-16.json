@@ -1,0 +1,638 @@
+{
+  "prompts": [
+    {
+      "arguments": [
+        {
+          "description": "The metric's ID, as the metric catalogue lists it.",
+          "name": "metric_id",
+          "required": true
+        },
+        {
+          "description": "day, week or month.",
+          "name": "grain",
+          "required": true
+        },
+        {
+          "description": "First day included (ISO date).",
+          "name": "start",
+          "required": true
+        },
+        {
+          "description": "Last day included (ISO date).",
+          "name": "end",
+          "required": true
+        }
+      ],
+      "description": "How one metric moved over a date range at a grain: which tools to call (get_metric_definition, query_metric, get_query_job) and what to report.",
+      "name": "metric_trend",
+      "title": "Metric trend"
+    },
+    {
+      "arguments": [
+        {
+          "description": "The metric's ID, as the metric catalogue lists it.",
+          "name": "metric_id",
+          "required": true
+        },
+        {
+          "description": "day, week or month.",
+          "name": "grain",
+          "required": true
+        },
+        {
+          "description": "First day of the current period (ISO date).",
+          "name": "current_start",
+          "required": true
+        },
+        {
+          "description": "Last day of the current period (ISO date).",
+          "name": "current_end",
+          "required": true
+        },
+        {
+          "description": "First day of the previous period (ISO date).",
+          "name": "previous_start",
+          "required": true
+        },
+        {
+          "description": "Last day of the previous period (ISO date).",
+          "name": "previous_end",
+          "required": true
+        }
+      ],
+      "description": "One metric in a current period against a previous one at a grain: which tools to call (get_metric_definition, two query_metric calls, get_query_job) and what to compare.",
+      "name": "compare_periods",
+      "title": "Compare two periods"
+    }
+  ],
+  "protocol": "2026-07-28",
+  "resource_templates": [
+    {
+      "description": "One metric in full, the same document as get_metric_definition: what it measures, its allowed dimensions and filters, the small-cohort threshold and its freshness. A metric outside this workload's scope is unknown.",
+      "mimeType": "application/json",
+      "name": "metric",
+      "title": "Metric definition",
+      "uriTemplate": "warehouse://metrics/{metric_id}"
+    }
+  ],
+  "resources": [
+    {
+      "description": "Every published metric this workload may query: id, name, unit, the grains it can be queried at (the default first) and its dimensions. Read like find_metrics.",
+      "mimeType": "application/json",
+      "name": "metrics",
+      "title": "Metric catalogue",
+      "uri": "warehouse://metrics"
+    },
+    {
+      "description": "The governed datasets this workload can see, with their classification and whether only aggregates are available. Read like list_datasets.",
+      "mimeType": "application/json",
+      "name": "datasets",
+      "title": "Datasets",
+      "uri": "warehouse://datasets"
+    }
+  ],
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "The governed datasets this workload can see, with their classification and whether only aggregates are available.",
+      "inputSchema": {
+        "properties": {},
+        "title": "list_datasetsArguments",
+        "type": "object"
+      },
+      "name": "list_datasets",
+      "outputSchema": {
+        "additionalProperties": true,
+        "description": "Every structured result: a versioned document (``schema``) from one tool. The rest of\nthe document depends on the tool (see the tool's description).",
+        "properties": {
+          "schema": {
+            "examples": [
+              "corra.warehouse-mcp.result/1"
+            ],
+            "title": "Schema",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "untrusted_text": {
+            "title": "Untrusted Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "tool",
+          "untrusted_text"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "title": "List datasets"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Published metrics this workload may query: name, version, unit, grain and the dimensions this workload may use. Optionally narrowed by a search word.",
+      "inputSchema": {
+        "properties": {
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Search"
+          }
+        },
+        "title": "find_metricsArguments",
+        "type": "object"
+      },
+      "name": "find_metrics",
+      "outputSchema": {
+        "additionalProperties": true,
+        "description": "Every structured result: a versioned document (``schema``) from one tool. The rest of\nthe document depends on the tool (see the tool's description).",
+        "properties": {
+          "schema": {
+            "examples": [
+              "corra.warehouse-mcp.result/1"
+            ],
+            "title": "Schema",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "untrusted_text": {
+            "title": "Untrusted Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "tool",
+          "untrusted_text"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "title": "Find metrics"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "One metric in full: what it measures (in words), the dimensions and filter values this workload may use, the small-cohort threshold and its data freshness (the serving watermark).",
+      "inputSchema": {
+        "properties": {
+          "metric_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Metric Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metric_id"
+        ],
+        "title": "get_metric_definitionArguments",
+        "type": "object"
+      },
+      "name": "get_metric_definition",
+      "outputSchema": {
+        "additionalProperties": true,
+        "description": "Every structured result: a versioned document (``schema``) from one tool. The rest of\nthe document depends on the tool (see the tool's description).",
+        "properties": {
+          "schema": {
+            "examples": [
+              "corra.warehouse-mcp.result/1"
+            ],
+            "title": "Schema",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "untrusted_text": {
+            "title": "Untrusted Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "tool",
+          "untrusted_text"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "title": "Get a metric definition"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "A structured metric query: up to 3 dimensions from the allowed set, filters on allowed dimensions, a time range and grain. Returns aggregates with the metric version, filters applied, freshness, units and currency, warnings and evidence; or a job for a long query (poll get_query_job). Grouping or filtering by a restricted dimension this workload's scope does not name is refused (reason dimension_restricted; missing_scope names the dimension for a scope request). A tokenised or masked dimension returns its stored values, never the originals (the column's treatment says which).",
+      "inputSchema": {
+        "$defs": {
+          "Filter": {
+            "additionalProperties": false,
+            "properties": {
+              "dimension": {
+                "maxLength": 64,
+                "minLength": 1,
+                "title": "Dimension",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "eq",
+                  "in"
+                ],
+                "title": "Op",
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "title": "Values",
+                "type": "array"
+              }
+            },
+            "required": [
+              "dimension",
+              "op",
+              "values"
+            ],
+            "title": "Filter",
+            "type": "object"
+          },
+          "TimeRange": {
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "description": "Last day included (ISO date).",
+                "format": "date",
+                "title": "End",
+                "type": "string"
+              },
+              "start": {
+                "description": "First day included (ISO date).",
+                "format": "date",
+                "title": "Start",
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "title": "TimeRange",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "comparable_period": {
+            "anyOf": [
+              {
+                "enum": [
+                  "previous_period",
+                  "same_period_last_year"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Comparable Period"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dimensions"
+          },
+          "filters": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/Filter"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Filters"
+          },
+          "grain": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "week",
+                  "month"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Grain"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 5000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Limit"
+          },
+          "metric_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "time_range": {
+            "$ref": "#/$defs/TimeRange"
+          }
+        },
+        "required": [
+          "metric_id",
+          "time_range"
+        ],
+        "title": "query_metricArguments",
+        "type": "object"
+      },
+      "name": "query_metric",
+      "outputSchema": {
+        "additionalProperties": true,
+        "description": "Every structured result: a versioned document (``schema``) from one tool. The rest of\nthe document depends on the tool (see the tool's description).",
+        "properties": {
+          "schema": {
+            "examples": [
+              "corra.warehouse-mcp.result/1"
+            ],
+            "title": "Schema",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "untrusted_text": {
+            "title": "Untrusted Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "tool",
+          "untrusted_text"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "title": "Query a metric"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "The status of a long query this workload started, and its result once it has finished.",
+      "inputSchema": {
+        "properties": {
+          "job_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "get_query_jobArguments",
+        "type": "object"
+      },
+      "name": "get_query_job",
+      "outputSchema": {
+        "additionalProperties": true,
+        "description": "Every structured result: a versioned document (``schema``) from one tool. The rest of\nthe document depends on the tool (see the tool's description).",
+        "properties": {
+          "schema": {
+            "examples": [
+              "corra.warehouse-mcp.result/1"
+            ],
+            "title": "Schema",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "untrusted_text": {
+            "title": "Untrusted Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "tool",
+          "untrusted_text"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "title": "Get a query job"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Cancel a long query this workload started.",
+      "inputSchema": {
+        "properties": {
+          "job_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "cancel_query_jobArguments",
+        "type": "object"
+      },
+      "name": "cancel_query_job",
+      "outputSchema": {
+        "additionalProperties": true,
+        "description": "Every structured result: a versioned document (``schema``) from one tool. The rest of\nthe document depends on the tool (see the tool's description).",
+        "properties": {
+          "schema": {
+            "examples": [
+              "corra.warehouse-mcp.result/1"
+            ],
+            "title": "Schema",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "untrusted_text": {
+            "title": "Untrusted Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "tool",
+          "untrusted_text"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "title": "Cancel a query job"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "One read-only SELECT over the relations this workload's analyst policy allows, validated by the warehouse before it runs. Only for workloads with a Timefiber policy exception. A restricted column outside this workload's scope or a column excluded at the source is refused; over a relation with such columns, name every column you read (no *).",
+      "inputSchema": {
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 5000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Limit"
+          },
+          "sql": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Sql",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "title": "run_validated_sqlArguments",
+        "type": "object"
+      },
+      "name": "run_validated_sql",
+      "outputSchema": {
+        "additionalProperties": true,
+        "description": "Every structured result: a versioned document (``schema``) from one tool. The rest of\nthe document depends on the tool (see the tool's description).",
+        "properties": {
+          "schema": {
+            "examples": [
+              "corra.warehouse-mcp.result/1"
+            ],
+            "title": "Schema",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "untrusted_text": {
+            "title": "Untrusted Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "tool",
+          "untrusted_text"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "title": "Run validated SQL"
+    }
+  ]
+}

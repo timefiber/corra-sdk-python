@@ -1,6 +1,7 @@
 # Corra SDK for Python: continuous integration.
 # Every push and pull request: generated code in step with the contracts, ruff, mypy, the tests on
-# Python 3.10-3.14 (with the `crypto` extra), sdist + wheel build, twine check and the API reference.
+# Python 3.10-3.14 (with the `crypto` extra; `dev` brings the `mcp` add-on's SDK), sdist + wheel build,
+# twine check and the API reference.
 name: CI
 
 on:
@@ -35,6 +36,7 @@ jobs:
         run: |
           python scripts/build_models.py --check
           python scripts/generate_clients.py --check
+          python scripts/generate_mcp_constants.py --check
       - run: ruff check corra scripts tests
       - run: mypy
 

@@ -48,7 +48,7 @@ def run(name: str, namespace: Dict[str, Any]) -> str:
 def test_every_python_snippet_is_covered():
     names = {p.stem for p in SNIPPETS.glob("*.py")}
     covered = set(DW_FLOW) | {"errors", "client-explicit", "config-code", "logging-setup"} | set(AI_FLOW) \
-        | set(DB_FLOW)
+        | set(DB_FLOW) | {"mcp-warehouse-python"}
     assert names == covered, names ^ covered
 
 
@@ -297,3 +297,31 @@ def test_dbaas_snippets(mocked, monkeypatch):
     assert ns["my_secrets"]["loans-reporting/reporting_ro"] == "Example-Pa55word-not-real"
     assert "reporting_ro version 2 **********" in out and "Pa55word" not in out
     assert delivery.call_count == 1
+
+
+# ── Corra Warehouse MCP (an in-process Warehouse MCP and authorization server, real sockets) ──
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_mcp_warehouse_snippet(monkeypatch, tmp_path):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from tests.mcp_fake import CLIENT_ID, FakeWarehouseMcp
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    pem = tmp_path / "workload.pem"
+    pem.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                      serialization.NoEncryption()))
+    fake = FakeWarehouseMcp(key.public_key()).start()
+    try:
+        monkeypatch.setenv("CORRA_MCP_WAREHOUSE_URL", fake.mcp_url)
+        monkeypatch.setenv("CORRA_MCP_WAREHOUSE_CLIENT_ID", CLIENT_ID)
+        monkeypatch.setenv("CORRA_MCP_WAREHOUSE_PRIVATE_KEY_FILE", str(pem))
+        out = run("mcp-warehouse-python", {})
+        assert "serving.loan_book metric_only" in out
+        assert "{'month': '2026-01-01', 'value': '912804117.50'}" in out and "evidence: call_5" in out
+        assert fake.assertions[0]["header"]["alg"] == "ES256"
+        fake.budget_reached = True
+        assert "Daily budget reached; it resets at 2026-12-16T23:00:00Z" in run("mcp-warehouse-python", {})
+    finally:
+        fake.stop()

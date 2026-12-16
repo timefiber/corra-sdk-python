@@ -24,6 +24,22 @@ First release. (0.1.0 was a preview that was never published.) Supports Python 3
 
 ### Added
 
+- Use Corra from an AI agent (MCP), an optional add-on: `pip install "corra[mcp]"` (the official MCP
+  Python SDK, `mcp` 2.x; nothing changes without it). `corra.mcp.warehouse_client()` connects a
+  workload to the Corra Warehouse MCP over Streamable HTTP: RFC 9728 / RFC 8414 discovery of the
+  token endpoint, OAuth client credentials with `private_key_jwt` (Ed25519, P-256, RSA) or a client
+  certificate, the access token cached and renewed before it expires or after a `401`
+  (single-flight), and one typed method per tool (`query_metric` waits for a long query's job).
+  `corra.mcp.WarehouseAuth` is the `httpx2.Auth` for other MCP clients. Tool, resource and prompt
+  names are generated from the server's catalogue (`models-src/corra-warehouse-mcp-tools-2026-12-16.json`,
+  `scripts/generate_mcp_constants.py --check`). Token-endpoint and tool errors raise the SDK's
+  families (`InvalidClientError`, `UnauthorizedClientError`, `BudgetReachedError` as a
+  `ThrottlingError`, `MetricOutOfScopeError` as an `AccessDeniedError`, ...). Settings:
+  `CORRA_MCP_WAREHOUSE_URL`, `_CLIENT_ID`, `_PRIVATE_KEY_FILE`, `_SIGNING_ALGORITHM`, `_SCOPE`,
+  `_CLIENT_CERT_FILE`, `_CLIENT_CERT_KEY_FILE` (profile keys `mcp_warehouse_*`), as in the Corra
+  SDKs for Java and .NET. Corra Capabilities MCP: `capabilities_server_url()` and
+  `discover_capabilities()` (`CORRA_MCP_CAPABILITIES_URL`); it signs in a person with their
+  consent, so the SDK offers no headless flow.
 - Clients for all three Corra products, generated from their final public API contracts
   (2026-12-16): `corra.client("datawarehouse")` (18 operations), `corra.client("intelligence")`
   (65) and `corra.client("dbaas")` (114), with typed methods and response types (`py.typed`).

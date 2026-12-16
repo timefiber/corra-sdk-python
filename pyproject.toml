@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Timefiber Co. Nigeria Limited" }]
-keywords = ["corra", "timefiber", "sdk", "data warehouse", "dbaas", "ai agents", "nigeria"]
+keywords = ["corra", "timefiber", "sdk", "data warehouse", "dbaas", "ai agents", "mcp", "nigeria"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
@@ -31,6 +31,9 @@ dependencies = ["httpx>=0.26,<1"]
 [project.optional-dependencies]
 # Sealed credential delivery (Corra DBaaS deliver_database_user_credential_password).
 crypto = ["cryptography>=42"]
+# Corra MCP servers from AI agents (corra.mcp): the official MCP Python SDK; cryptography signs the
+# Warehouse MCP's private_key_jwt client assertions.
+mcp = ["mcp>=2.3,<3", "cryptography>=42"]
 # Development: tests, model generation, docs. `pip install -e ".[dev]"`
 dev = [
   "pytest>=8",
@@ -38,6 +41,7 @@ dev = [
   "pytest-timeout>=2",
   "respx>=0.21",
   "cryptography>=42",
+  "mcp>=2.3,<3",
   "pyyaml>=6",
   "mypy>=1.10",
   "ruff>=0.6",
@@ -69,7 +73,7 @@ exclude = ["docs/_build"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: talks to the local Data Warehouse stand-in over real sockets"]
+markers = ["integration: talks to a local stand-in (Data Warehouse, Warehouse MCP) over real sockets"]
 filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
 
 [tool.ruff]
